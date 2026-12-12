@@ -2518,10 +2518,10 @@ window.SP = window.SP || {};
 
   /* ---------------- sheets ---------------- */
   function menuSheet() {
-    const stt = C().settings();
+    const stt = C.settings();
     const num = C.waNumber(stt.whatsapp_number || window.APP_CONFIG.WHATSAPP_NUMBER);
     const greet = encodeURIComponent(window.APP_CONFIG.WHATSAPP_GREETING || 'السلام عليكم');
-    const st = C().settings();
+    const st = C.settings();
     C.sheet('<h2>القائمة</h2>' +
       '<div style="display:flex;align-items:center;gap:10px;margin:6px 0 12px">' +
       '<img class="avatar big" src="' + esc(st.avatar_image || '') + '" alt="">' +
