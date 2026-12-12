@@ -446,6 +446,13 @@ SP.core = (function () {
   }
   async function setFeature(key, on) { return saveSite({ [key]: !!on }); }
 
+  function waNumber(raw) {
+    let d = String(raw || '').replace(/[^0-9]/g, '');
+    if (d.indexOf('00') === 0) d = d.slice(2);
+    if (d.charAt(0) === '0') d = '20' + d.slice(1);
+    return d;
+  }
+
   const fmtSize = b => !b ? '' : b > 1048576 ? (b / 1048576).toFixed(1) + ' م.ب' : Math.max(1, Math.round(b / 1024)) + ' ك.ب';
   const kindLabel = k => ({ pdf: 'PDF', image: 'صورة', text: 'نص', note: 'ملاحظة' }[k] || 'ملف');
   const kindIcon = k => ({ pdf: '📄', image: '🖼️', text: '📝', note: '🗒️' }[k] || '📄');
@@ -787,7 +794,7 @@ SP.core = (function () {
     progressOf, subjectOf, fileOf, stats, addSubject, addSection, deleteFile, deleteSubject,
     deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote,
     signedUrl, getFileFull, search, route, go, loadAttendance, markAttendance,
-    reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature
+    reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature, waNumber
   };
 })();
 
@@ -825,7 +832,7 @@ SP.views = (function () {
     const heroImg = s.hero_image || 'assets/hero.jpg';
 
     let body = '';
-    const waNum = (s.whatsapp_number || window.APP_CONFIG.WHATSAPP_NUMBER || '').replace(/[^0-9]/g, '');
+    const waNum = C().waNumber(s.whatsapp_number || window.APP_CONFIG.WHATSAPP_NUMBER);
     const waGreet = encodeURIComponent(window.APP_CONFIG.WHATSAPP_GREETING || 'السلام عليكم');
     body += '<div class="topbar topbar-home">' +
       '<a class="cs" href="https://wa.me/' + waNum + '?text=' + waGreet + '" target="_blank" rel="noopener">' +
@@ -2512,7 +2519,7 @@ window.SP = window.SP || {};
   /* ---------------- sheets ---------------- */
   function menuSheet() {
     const stt = C().settings();
-    const num = (stt.whatsapp_number || window.APP_CONFIG.WHATSAPP_NUMBER || '').replace(/[^0-9]/g, '');
+    const num = C.waNumber(stt.whatsapp_number || window.APP_CONFIG.WHATSAPP_NUMBER);
     const greet = encodeURIComponent(window.APP_CONFIG.WHATSAPP_GREETING || 'السلام عليكم');
     const st = C().settings();
     C.sheet('<h2>القائمة</h2>' +
