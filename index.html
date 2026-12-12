@@ -1003,14 +1003,15 @@ SP.views = (function () {
   function settings() {
     const s = C().settings(), st = C().state;
     const email = st.session ? st.session.user.email : '';
+    const isAdmin = !!st.isAdmin;
     const body = topbar('الإعدادات', '#/') + '<div class="pad">' +
-      '<div class="card" style="padding:16px"><h3 style="margin:0 0 10px;font-size:.95rem">هوية الموقع</h3>' +
+      (isAdmin ? '<div class="card" style="padding:16px"><h3 style="margin:0 0 10px;font-size:.95rem">هوية الموقع</h3>' +
       '<div class="field"><label>عنوان الموقع</label><input type="text" name="site_title" value="' + esc(s.site_title || '') + '"></div>' +
       '<div class="field"><label>سطر الجامعة</label><input type="text" name="college_line" value="' + esc(s.college_line || '') + '"></div>' +
       '<div class="field"><label>العنوان الكبير في الصفحة الرئيسية</label><input type="text" name="hero_title" value="' + esc(s.hero_title || '') + '"></div>' +
       '<div class="field"><label>وصف قصير</label><textarea name="hero_note" style="min-height:70px">' + esc(s.hero_note || '') + '</textarea></div>' +
       '<div class="field"><label>اسمك</label><input type="text" name="owner_name" value="' + esc(s.owner_name || '') + '"></div>' +
-      '<button class="btn btn-primary btn-block" data-act="save-settings">حفظ</button></div>' +
+      '<button class="btn btn-primary btn-block" data-act="save-settings">حفظ</button></div>' : '') +
       '<div class="card" style="padding:16px;margin-top:12px"><h3 style="margin:0 0 6px;font-size:.95rem">الحساب</h3>' +
       '<p class="muted" style="font-size:.82rem;margin:0 0 10px">' + esc(email) + '</p>' +
       '<button class="btn btn-soft btn-block" data-act="signout">تسجيل الخروج</button></div>' +
@@ -2669,6 +2670,7 @@ window.SP = window.SP || {};
     if (act === 'subject-menu') return subjectMenu(id);
     if (act === 'signout') return C.signOut().then(() => authScreen('login'));
     if (act === 'save-settings') {
+      if (!C.state.isAdmin) return C.toast('إعدادات الموقع للإدارة بس', 1);
       const pane = b.closest('.pad');
       const get = n => { const el = pane.querySelector('[name="' + n + '"]'); return el ? el.value.trim() : null; };
       C.saveSettings({
