@@ -1881,10 +1881,11 @@ SP.admin = (function () {
 
     html += '<div class="section-title"><h2>الطلبة</h2><span class="muted">' + students.length + '</span></div>';
     html += '<div class="card" style="padding:8px;overflow:auto"><table style="width:100%;font-size:.78rem;border-collapse:collapse">' +
-      '<tr style="text-align:right;color:var(--ink-2)"><th>الإيميل</th><th>سجّل</th><th>آخر دخول</th><th>رفع</th></tr>' +
+      '<tr style="text-align:right;color:var(--ink-2)"><th>الإيميل</th><th>سجّل</th><th>آخر دخول</th><th>رفع</th><th>حذف</th></tr>' +
       students.map(s => '<tr style="border-top:1px solid var(--line);cursor:pointer" data-adm="student" data-id="' + s.user_id + '">' +
         '<td style="padding:6px 2px;direction:ltr;text-align:right">' + esc(s.email || '—') + (s.is_admin ? ' 👑' : '') + '</td>' +
-        '<td>' + fmt(s.joined) + '</td><td>' + fmt(s.last_seen) + '</td><td>' + (s.uploads || 0) + '</td></tr>').join('') +
+        '<td>' + fmt(s.joined) + '</td><td>' + fmt(s.last_seen) + '</td><td>' + (s.uploads || 0) + '</td>' +
+        '<td>' + (s.is_admin ? '' : '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-student" data-id="' + s.user_id + '" data-email="' + esc(s.email || '') + '">×</button>') + '</td></tr>').join('') +
       '</table></div>';
 
     const emailOf = {};
@@ -2003,10 +2004,10 @@ SP.admin = (function () {
     ['allow_study_log', 'سجل المذاكرة', 'الطلبة يسجلوا وقت مذاكرتهم']
   ];
   const DATA_KINDS = [
-    ['files', 'ملفات الطلبة'], ['exams', 'الامتحانات'], ['log', 'سجل المذاكرة'],
-    ['attendance', 'الحضور'], ['cards', 'بطاقات المراجعة'], ['timetable', 'جدول الأسبوع']
+    ['files', 'ملفات الطلبة'], ['sections', 'الأقسام'], ['exams', 'الامتحانات'], ['log', 'سجل المذاكرة'],
+    ['attendance', 'الحضور'], ['cards', 'بطاقات المراجعة'], ['timetable', 'جدول الأسبوع'], ['progress', 'تقدّم الملفات']
   ];
-  const TABLES = { files: 'sp_files', exams: 'sp_exams', log: 'sp_study_log', attendance: 'sp_attendance', cards: 'sp_cards', timetable: 'sp_timetable' };
+  const TABLES = { files: 'sp_files', sections: 'sp_sections', exams: 'sp_exams', log: 'sp_study_log', attendance: 'sp_attendance', cards: 'sp_cards', timetable: 'sp_timetable' };
 
   function switchBtn(key, on) {
     return '<button class="btn ' + (on ? 'btn-primary' : 'btn-soft') + '" style="min-width:72px;padding:6px 10px;font-size:.74rem" data-adm="toggle" data-key="' + key + '">' +
@@ -2093,16 +2094,41 @@ SP.admin = (function () {
       '<b style="font-size:.8rem;display:block">' + esc(x.title || '') + '</b>' +
       '<div class="muted" style="font-size:.68rem;direction:ltr;text-align:right">' + esc(x.email || '') + '</div>' +
       '<div class="muted" style="font-size:.68rem">' + esc(x.subject_title || '') + (x.detail ? ' · ' + esc(x.detail) : '') + ' · ' + fmt(x.at) + '</div></div>' +
-      '<button class="btn-ghost" style="color:var(--danger);font-size:1rem" data-adm="content-del" data-kind="' + kind + '" data-id="' + x.id + '">×</button></div>').join('');
+      '<button class="btn-ghost" style="color:var(--danger);font-size:1rem" data-adm="content-del" data-kind="' + kind + '" data-id="' + x.id + '" data-owner="' + (x.owner || '') + '">×</button></div>').join('');
   }
 
-  async function deleteContent(kind, id) {
-    const t = TABLES[kind];
-    if (!t) return;
+  async function deleteContent(kind, id, owner) {
     if (!confirm('هيتحذف نهائي. متأكد؟')) return;
-    const r = await C().sb.from(t).delete().eq('id', id);
-    if (r.error) return C().toast(C().arErr(r.error), 1);
-    C().toast('اتحذف'); contentSheet(kind);
+    try {
+      if (kind === 'progress') {
+        const r = await C().sb.from('sp_progress').delete().eq('file_id', id).eq('user_id', owner);
+        if (r.error) throw r.error;
+      } else {
+        if (kind === 'files') {
+          const row = await C().sb.from('sp_files').select('storage_path').eq('id', id).maybeSingle();
+          const path = row && row.data && row.data.storage_path;
+          if (path) { try { await C().sb.storage.from('study').remove([path]); } catch (e) {} }
+        }
+        const t = TABLES[kind];
+        if (!t) return;
+        const r = await C().sb.from(t).delete().eq('id', id);
+        if (r.error) throw r.error;
+      }
+      C().toast('اتحذف'); contentSheet(kind);
+    } catch (e) { C().toast(C().arErr(e), 1); }
+  }
+
+  async function deleteStudent(uid, email) {
+    if (!confirm('حساب ' + (email || '') + ' هيتحذف بكل ملفاته وبياناته من الموقع. متأكد؟')) return;
+    try {
+      const f = await C().sb.rpc('sp_admin_student_files', { p_user: uid });
+      const paths = ((f && f.data) || []).map(x => x.storage_path).filter(Boolean);
+      if (paths.length) { try { await C().sb.storage.from('study').remove(paths); } catch (e) {} }
+      const r = await C().sb.rpc('sp_admin_delete_user', { p_user: uid });
+      if (r.error) throw r.error;
+      C().toast('اتحذف الحساب');
+      render();
+    } catch (e) { C().toast(C().arErr(e), 1); }
   }
 
   function siteForm() {
@@ -2256,7 +2282,8 @@ SP.admin = (function () {
     if (act === 'share-del') { deleteShare(id); return true; }
     if (act === 'share-hide') { hideShare(id, b.dataset.on !== '1'); return true; }
     if (act === 'content') { contentSheet(b.dataset.kind); return true; }
-    if (act === 'content-del') { deleteContent(b.dataset.kind, id); return true; }
+    if (act === 'content-del') { deleteContent(b.dataset.kind, id, b.dataset.owner); return true; }
+    if (act === 'del-student') { deleteStudent(id, b.dataset.email); return true; }
     if (act === 'add-subject') { addSharedSubject(); return true; }
     if (act === 'student') { const row = b.closest('tr'); const em = row ? row.querySelector('td') : null; studentPage(id, em ? em.innerText.replace(' 👑','') : ''); return true; }
     if (act === 'back') { render(); return true; }
