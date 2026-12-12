@@ -252,6 +252,8 @@ window.APP_CONFIG = {
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
   defaults: {
+    sharing_enabled: true, allow_uploads: true, allow_subjects: true,
+    allow_exams: true, allow_timetable: true, allow_study_log: true,
     site_title: 'ملازم هندسة زراعية',
     uni_name: 'جامعة الزقازيق',
     hero_title: 'مهندسين جامعة الزقازيق',
@@ -431,6 +433,19 @@ SP.core = (function () {
   }
   function visibleSubjects() { return state.subjects.filter(s => !s.is_hidden); }
 
+  /* ---------- مفاتيح تحكم المشرف ---------- */
+  const FEATURE_KEYS = {
+    sharing: 'sharing_enabled', uploads: 'allow_uploads', subjects: 'allow_subjects',
+    exams: 'allow_exams', timetable: 'allow_timetable', log: 'allow_study_log'
+  };
+  function feature(name) {
+    const key = FEATURE_KEYS[name] || name;
+    const v = settings()[key];
+    if (v === undefined || v === null || v === '') return true;
+    return !(v === false || v === 'false' || v === 0 || v === '0' || v === 'off' || v === 'no');
+  }
+  async function setFeature(key, on) { return saveSite({ [key]: !!on }); }
+
   const fmtSize = b => !b ? '' : b > 1048576 ? (b / 1048576).toFixed(1) + ' م.ب' : Math.max(1, Math.round(b / 1024)) + ' ك.ب';
   const kindLabel = k => ({ pdf: 'PDF', image: 'صورة', text: 'نص', note: 'ملاحظة' }[k] || 'ملف');
   const kindIcon = k => ({ pdf: '📄', image: '🖼️', text: '📝', note: '🗒️' }[k] || '📄');
@@ -478,7 +493,7 @@ SP.core = (function () {
       sb.from('sp_settings').select('user_id,site_title,uni_name,hero_title,college_line,owner_name,hero_note,hero_image,avatar_image,whatsapp_number,footer_text,accent,theme').order('created_at', { ascending: true }).limit(1).maybeSingle(),
       sb.from('sp_exams').select('id,title,exam_date,subject_id').order('exam_date', { ascending: true }).limit(50),
       sb.from('sp_announcements').select('id,body,created_at').order('created_at', { ascending: false }).limit(10),
-      sb.from('sp_shares').select('id,title,summary,author,created_at').order('created_at', { ascending: false }).limit(12),
+      sb.from('sp_shares').select('id,title,summary,author,created_at,subject_id,file_id,is_hidden').order('created_at', { ascending: false }).limit(40),
       sb.from('sp_site').select('*').maybeSingle()
     ]);
     for (const r of [subs, secs, files, prog]) if (r.error) throw r.error;
@@ -771,7 +786,7 @@ SP.core = (function () {
     progressOf, subjectOf, fileOf, stats, addSubject, addSection, deleteFile, deleteSubject,
     deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote,
     signedUrl, getFileFull, search, route, go, loadAttendance, markAttendance,
-    reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite
+    reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature
   };
 })();
 
@@ -867,7 +882,7 @@ SP.views = (function () {
     if (!subs.length) {
       body += '<div class="empty card"><div class="big">🌱</div><h3>ابدأ بأول مادة</h3>' +
         '<p>اضغط «مادة جديدة» واكتب اسم المادة، وبعدها ارفع أول ملف PDF.</p>' +
-        '<div style="margin-top:14px"><button class="btn btn-primary" data-act="new-subject">+ مادة جديدة</button></div></div>';
+        (C().feature('subjects') ? '<div style="margin-top:14px"><button class="btn btn-primary" data-act="new-subject">+ مادة جديدة</button></div>' : '') + '</div>';
     } else {
       body += '<div class="grid">' + subs.map(sub => {
         const fs = C().filesOfSubject(sub.id);
@@ -894,7 +909,7 @@ SP.views = (function () {
     }
 
     body += '</div>';
-    body += '<button class="fab" data-act="new-subject">＋ مادة جديدة</button>';
+    if (C().feature('subjects')) body += '<button class="fab" data-act="new-subject">＋ مادة جديدة</button>';
     const ft = (s.footer_text || '').trim();
     if (ft) body += '<div class="pad"><p class="muted" style="font-size:.72rem;text-align:center;margin:14px 0 4px">' + esc(ft) + '</p></div>';
     return shell(body) + nav('home');
@@ -924,7 +939,7 @@ SP.views = (function () {
     if (!secs.length && !fs.length) {
       body += '<div class="empty card"><div class="big">📥</div><h3>المادة لسه فاضية</h3>' +
         '<p>ارفع أول ملف PDF أو ضيف قسم الأول.</p>' +
-        '<div style="margin-top:14px"><button class="btn btn-primary" data-act="upload" data-id="' + id + '">رفع ملف</button></div></div>';
+        (C().feature('uploads') ? '<div style="margin-top:14px"><button class="btn btn-primary" data-act="upload" data-id="' + id + '">رفع ملف</button></div>' : '') + '</div>';
     }
 
     const groups = secs.map(s => ({ s, files: C().filesOfSection(s.id) }));
@@ -941,7 +956,7 @@ SP.views = (function () {
     }).join('');
 
     body += '</div>';
-    body += '<button class="fab" data-act="upload" data-id="' + id + '">⬆️ رفع ملف</button>';
+    if (C().feature('uploads')) body += '<button class="fab" data-act="upload" data-id="' + id + '">⬆️ رفع ملف</button>';
     return shell(body) + nav('home');
   }
 
@@ -1071,7 +1086,7 @@ SP.reader = (function () {
     }
     pane.innerHTML = '<div class="row" style="margin-bottom:10px">' +
       '<button class="btn btn-soft" data-act="speak">🔊 اسمع الملخص</button>' +
-      '<button class="btn btn-soft" data-act="share">🤝 شارك مع الزملاء</button>' +
+      (C().feature('sharing') ? '<button class="btn btn-soft" data-act="share">🤝 شارك مع الزملاء</button>' : '') +
       '<button class="btn btn-ghost" data-act="stop-speak" hidden id="stop-speak">إيقاف</button></div>' +
       '<div class="textbox" style="margin-bottom:12px">' + esc(d.summary || '') + '</div>' +
       (kp.length ? '<h3 style="font-size:.95rem;margin:14px 0 8px">أهم النقاط</h3><ul class="kp card" style="padding:14px 14px 14px 28px">' +
@@ -1324,6 +1339,7 @@ SP.reader = (function () {
       return true;
     }
     if (act === 'share') {
+      if (!C().feature('sharing')) return C().toast('المشاركة مقفولة من الإدارة حاليًا', 1), true;
       const d = cur.data || {};
       if (!d.summary) return C().toast('الملف ده مفيهوش ملخص يشارك', 1), true;
       const f = C().fileOf(cur.id) || {};
@@ -1624,7 +1640,7 @@ SP.study = (function () {
       : '<div class="empty card"><div class="big">🎉</div><p>مفيش حاجة متراكمة.</p></div>';
 
     // الامتحانات
-    html += '<div class="section-title"><h2>الامتحانات</h2><button class="btn-ghost" data-study="add-exam">+ امتحان</button></div>';
+    html += '<div class="section-title"><h2>الامتحانات</h2>' + (C().feature('exams') ? '<button class="btn-ghost" data-study="add-exam">+ امتحان</button>' : '') + '</div>';
     html += st.exams.length ? '<div class="stack">' + st.exams.map(x => {
       const d = daysLeft(x.exam_date);
       const label = d < 0 ? 'فات' : d === 0 ? 'النهارده' : 'فاضل ' + d + ' يوم';
@@ -1640,6 +1656,7 @@ SP.study = (function () {
     // مؤقت المذاكرة
     const tstart = Number(localStorage.getItem('sp_timer_start') || 0);
     const elapsed = tstart ? Math.floor((Date.now() - tstart) / 1000) : 0;
+    if (C().feature('log')) {
     html += '<div class="section-title"><h2>مؤقت المذاكرة</h2></div>';
     html += '<div class="card" style="padding:14px;text-align:center">' +
       (tstart
@@ -1650,11 +1667,13 @@ SP.study = (function () {
           '<button class="btn btn-primary btn-block" data-study="timer-start">ابدأ المذاكرة</button>') +
       '</div>';
 
+    }
+
     // سجل المذاكرة
     const today = minutesBetween(weekStart(0), new Date(Date.now() + 86400000));
     html += '<div class="section-title"><h2>سجل المذاكرة</h2><span class="muted">' + fmtMin(today) + ' النهارده</span></div>';
     html += '<div class="card" style="padding:12px"><div class="row" style="margin-bottom:10px">' +
-      [15, 30, 60].map(m => '<button class="btn btn-soft" data-study="log" data-min="' + m + '">+' + m + ' د</button>').join('') + '</div>' +
+      (C().feature('log') ? [15, 30, 60].map(m => '<button class="btn btn-soft" data-study="log" data-min="' + m + '">+' + m + ' د</button>').join('') : '') + '</div>' +
       (st.log.length ? '<div class="stack">' + st.log.slice(0, 5).map(x =>
         '<div style="display:flex;justify-content:space-between;font-size:.78rem;border-top:1px solid var(--line);padding-top:6px">' +
         '<span>' + esc((C().subjectOf(x.subject_id) || {}).title || 'مذاكرة') + '</span>' +
@@ -1663,7 +1682,8 @@ SP.study = (function () {
       '</div>';
 
     // مشاركات الزملاء
-    const shares = C().state.shares || [];
+    if (C().feature('sharing')) {
+    const shares = (C().state.shares || []).filter(x => !x.is_hidden);
     html += '<div class="section-title"><h2>مشاركات الزملاء</h2><span class="muted">' + shares.length + '</span></div>';
     html += shares.length ? '<div class="stack">' + shares.slice(0, 5).map(x =>
       '<div class="card" style="padding:12px"><div style="display:flex;justify-content:space-between;font-size:.72rem" class="muted">' +
@@ -1671,9 +1691,10 @@ SP.study = (function () {
       '<b style="font-size:.85rem;display:block;margin:3px 0">' + esc(x.title) + '</b>' +
       '<div style="font-size:.78rem;color:var(--ink-2);max-height:56px;overflow:hidden">' + esc((x.summary || '').slice(0, 160)) + '</div></div>').join('') + '</div>'
       : '<div class="empty card"><p>لسه محدش شارك ملخص. افتح ملف واضغط «شارك مع الزملاء».</p></div>';
+    }
 
     // الجدول
-    html += '<div class="section-title"><h2>جدول الأسبوع</h2><button class="btn-ghost" data-study="add-tt">+ إضافة</button></div>';
+    html += '<div class="section-title"><h2>جدول الأسبوع</h2>' + (C().feature('timetable') ? '<button class="btn-ghost" data-study="add-tt">+ إضافة</button>' : '') + '</div>';
     html += '<div class="card" style="padding:12px">' + DAYS.map((d, i) => {
       const items = st.tt.filter(x => x.weekday === i);
       return '<div style="display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:.8rem">' +
@@ -1760,6 +1781,8 @@ SP.study = (function () {
     const b = e.target.closest('[data-study]');
     if (!b) return false;
     const act = b.dataset.study, id = b.dataset.id;
+    const gate = { 'timer-start': 'log', 'timer-stop': 'log', log: 'log', 'add-exam': 'exams', 'add-tt': 'timetable' }[act];
+    if (gate && !C().feature(gate)) { C().toast('الحاجة دي مقفولة من الإدارة', 1); return true; }
     if (act === 'timer-start') {
       localStorage.setItem('sp_timer_start', String(Date.now()));
       render(); startTicking(); return true;
@@ -1838,6 +1861,10 @@ SP.admin = (function () {
       stat('نشِط الأسبوع', stats.active_week) + stat('جديد الأسبوع', stats.new_week) + '</div>' +
       '<div class="hint">ملفات مشتركة: ' + stats.shared_files + ' · ملفات الطلبة الخاصة: ' + stats.private_files + '</div></div>';
 
+    html += '<div class="section-title"><h2>مشاركات الزملاء</h2><span class="muted" id="sh-count">…</span></div>' + sharesPanel();
+    html += '<div class="section-title"><h2>تحكم في الطلبة</h2></div>' + featuresPanel();
+    html += '<div class="section-title"><h2>بيانات الطلبة</h2></div>' + dataPanel();
+
     html += '<div class="section-title"><h2>إعدادات الموقع</h2></div>' + siteForm();
 
     html += '<div class="section-title"><h2>المواد</h2><button class="btn-ghost" data-adm="add-subject">+ مادة</button></div>' +
@@ -1906,13 +1933,14 @@ SP.admin = (function () {
       '<div class="card" style="padding:12px"><button class="btn btn-soft btn-block" data-adm="reextract">إعادة استخراج نصوص ملفات PDF</button>' +
       '<div class="hint" id="re-progress">بيصلّح النص العربي للملفات القديمة ويعيد بناء الملخص والأسئلة.</div></div>';
 
-    html += '<p class="muted" style="font-size:.72rem;margin-top:16px">الإدارة بتشوف أعداد ونشاط بس. ملاحظات الطلبة وملفاتهم الخاصة مش ظاهرة هنا.</p>';
+    html += '<p class="muted" style="font-size:.72rem;margin-top:16px">كل اللي فوق ظاهر للمشرف بس، والطلبة مش شايفينه. تحذف أي حاجة من هنا بتتشال من عند الطالب فورًا.</p>';
     document.getElementById('app').innerHTML = shell(html);
     const appEl = document.getElementById('app');
     if (!appEl.dataset.bound) {
       appEl.dataset.bound = '1';
       appEl.addEventListener('change', e => { const inp = e.target.closest('[data-sub]'); if (inp) renameSubject(inp.dataset.sub, inp.value); });
     }
+    loadShares();
     C().sb.rpc('sp_admin_feed').then(r => {
       const box = document.getElementById('feed');
       if (!box) return;
@@ -1964,6 +1992,118 @@ SP.admin = (function () {
   const stat = (label, v) => '<div style="flex:1;min-width:88px;background:#fbf9f3;border:1px solid var(--line);border-radius:12px;padding:8px 10px">' +
     '<div style="font-size:1.3rem;font-weight:900;color:var(--green-2)">' + (v == null ? '—' : v) + '</div>' +
     '<div style="font-size:.7rem" class="muted">' + label + '</div></div>';
+
+  /* ---------- مشاركات الزملاء + تحكم الطلبة ---------- */
+  const FEATURES = [
+    ['sharing_enabled', 'مشاركات الزملاء', 'الطلبة يشاركوا ملخصات مع زملائهم'],
+    ['allow_uploads', 'رفع ملفات', 'الطلبة يرفعوا ملفاتهم وملاحظاتهم'],
+    ['allow_subjects', 'إضافة مواد', 'الطلبة يعملوا مواد من عندهم'],
+    ['allow_exams', 'إضافة امتحانات', 'الطلبة يسجلوا امتحاناتهم'],
+    ['allow_timetable', 'جدول الأسبوع', 'الطلبة يعدّلوا جدولهم'],
+    ['allow_study_log', 'سجل المذاكرة', 'الطلبة يسجلوا وقت مذاكرتهم']
+  ];
+  const DATA_KINDS = [
+    ['files', 'ملفات الطلبة'], ['exams', 'الامتحانات'], ['log', 'سجل المذاكرة'],
+    ['attendance', 'الحضور'], ['cards', 'بطاقات المراجعة'], ['timetable', 'جدول الأسبوع']
+  ];
+  const TABLES = { files: 'sp_files', exams: 'sp_exams', log: 'sp_study_log', attendance: 'sp_attendance', cards: 'sp_cards', timetable: 'sp_timetable' };
+
+  function switchBtn(key, on) {
+    return '<button class="btn ' + (on ? 'btn-primary' : 'btn-soft') + '" style="min-width:72px;padding:6px 10px;font-size:.74rem" data-adm="toggle" data-key="' + key + '">' +
+      (on ? 'شغّال' : 'مقفول') + '</button>';
+  }
+
+  function featuresPanel() {
+    return '<div class="card" style="padding:10px 12px">' + FEATURES.map(f =>
+      '<div style="display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0">' +
+      '<div style="flex:1;min-width:0"><b style="font-size:.82rem">' + f[1] + '</b>' +
+      '<div class="muted" style="font-size:.68rem">' + f[2] + '</div></div>' +
+      switchBtn(f[0], C().feature(f[0])) + '</div>').join('') +
+      '<div class="hint">لو قفلت حاجة، الزرار بتاعها يختفي من عند الطلبة فورًا. اللي اتسجل قبل كده بيفضل موجود، وتقدر تحذفه من تحت.</div></div>';
+  }
+
+  function sharesPanel() {
+    return '<div class="card" style="padding:10px 12px">' +
+      '<div id="sh-list"><span class="muted" style="font-size:.78rem">بيتحمّل…</span></div></div>';
+  }
+
+  function dataPanel() {
+    return '<div class="card" style="padding:12px"><div class="row" style="flex-wrap:wrap;gap:8px">' +
+      DATA_KINDS.map(k => '<button class="btn btn-soft" style="font-size:.78rem" data-adm="content" data-kind="' + k[0] + '">' + k[1] + '</button>').join('') +
+      '</div><div class="hint">كل زرار بيفتح قائمة بكل اللي الطلبة عملوه في الحاجة دي، ومع كل سطر زرار حذف.</div></div>';
+  }
+
+  async function loadShares() {
+    const box = document.getElementById('sh-list');
+    if (!box) return;
+    const r = await C().sb.rpc('sp_admin_shares');
+    const cnt = document.getElementById('sh-count');
+    if (r.error) { box.innerHTML = '<span class="muted" style="font-size:.78rem">مش قادر أجيب المشاركات: ' + esc(C().arErr(r.error)) + '</span>'; return; }
+    const rows = r.data || [];
+    if (cnt) cnt.textContent = rows.length;
+    if (!rows.length) { box.innerHTML = '<div class="empty" style="padding:12px"><p style="font-size:.82rem;margin:0">مفيش مشاركات لسه.</p></div>'; return; }
+    box.innerHTML = rows.map(x =>
+      '<div style="border-bottom:1px solid var(--line);padding:8px 0">' +
+      '<div style="display:flex;gap:6px;align-items:center;font-size:.7rem" class="muted">' +
+      '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:ltr;text-align:right">' + esc(x.email || x.author || '') + '</span>' +
+      '<span>' + fmt(x.created_at) + '</span></div>' +
+      '<b style="font-size:.84rem;display:block;margin:2px 0">' + esc(x.title || '') + '</b>' +
+      '<div class="muted" style="font-size:.7rem">' + esc(x.subject_title || 'مادة مش معروفة') +
+      (x.is_hidden ? ' · <span style="color:var(--danger)">مخفي عن الطلبة</span>' : '') + '</div>' +
+      '<div style="font-size:.76rem;color:var(--ink-2);margin-top:3px;max-height:44px;overflow:hidden">' + esc((x.summary || '').slice(0, 200)) + '</div>' +
+      '<div class="row" style="margin-top:6px">' +
+      '<button class="btn btn-soft" style="font-size:.72rem;padding:5px 9px" data-adm="share-hide" data-id="' + x.id + '" data-on="' + (x.is_hidden ? '1' : '0') + '">' +
+      (x.is_hidden ? '👁 أظهره' : '🙈 اخفيه') + '</button>' +
+      '<button class="btn btn-danger" style="font-size:.72rem;padding:5px 9px" data-adm="share-del" data-id="' + x.id + '">حذف</button>' +
+      '</div></div>').join('');
+  }
+
+  async function deleteShare(id) {
+    if (!confirm('المشاركة دي هتتشال من عند كل الطلبة. متأكد؟')) return;
+    const r = await C().sb.from('sp_shares').delete().eq('id', id);
+    if (r.error) return C().toast(C().arErr(r.error), 1);
+    C().toast('اتحذفت'); loadShares();
+  }
+
+  async function hideShare(id, hide) {
+    const r = await C().sb.from('sp_shares').update({ is_hidden: hide }).eq('id', id);
+    if (r.error) return C().toast(C().arErr(r.error), 1);
+    C().toast(hide ? 'اتخفت من الطلبة' : 'بقت ظاهرة للطلبة'); loadShares();
+  }
+
+  async function toggleFeature(key) {
+    const on = C().feature(key);
+    try { await C().setFeature(key, !on); C().toast(!on ? 'اتشغّل' : 'اتقفل'); render(); }
+    catch (e) { C().toast(C().arErr(e), 1); }
+  }
+
+  async function contentSheet(kind) {
+    const label = (DATA_KINDS.find(k => k[0] === kind) || [null, kind])[1];
+    const sh = C().sheet('<h2>' + esc(label) + '</h2><p class="sub">آخر ٣٠٠ سطر، الأحدث الأول.</p>' +
+      '<div id="ct-list" style="max-height:56vh;overflow:auto"><span class="muted" style="font-size:.8rem">بيتحمّل…</span></div>' +
+      '<button class="btn btn-soft btn-block" style="margin-top:10px" data-act="close-sheet">تمام</button>');
+    const box = sh.querySelector('#ct-list');
+    const r = await C().sb.rpc('sp_admin_content', { p_kind: kind });
+    if (r.error) { box.innerHTML = '<span class="muted" style="font-size:.8rem">' + esc(C().arErr(r.error)) + '</span>'; return; }
+    const rows = r.data || [];
+    if (!rows.length) { box.innerHTML = '<div class="empty" style="padding:12px"><p style="font-size:.82rem;margin:0">مفيش حاجة هنا.</p></div>'; return; }
+    box.innerHTML = rows.map(x =>
+      '<div style="border-bottom:1px solid var(--line);padding:7px 0;display:flex;gap:8px;align-items:center">' +
+      '<div style="flex:1;min-width:0">' +
+      '<b style="font-size:.8rem;display:block">' + esc(x.title || '') + '</b>' +
+      '<div class="muted" style="font-size:.68rem;direction:ltr;text-align:right">' + esc(x.email || '') + '</div>' +
+      '<div class="muted" style="font-size:.68rem">' + esc(x.subject_title || '') + (x.detail ? ' · ' + esc(x.detail) : '') + ' · ' + fmt(x.at) + '</div></div>' +
+      '<button class="btn-ghost" style="color:var(--danger);font-size:1rem" data-adm="content-del" data-kind="' + kind + '" data-id="' + x.id + '">×</button></div>').join('');
+  }
+
+  async function deleteContent(kind, id) {
+    const t = TABLES[kind];
+    if (!t) return;
+    if (!confirm('هيتحذف نهائي. متأكد؟')) return;
+    const r = await C().sb.from(t).delete().eq('id', id);
+    if (r.error) return C().toast(C().arErr(r.error), 1);
+    C().toast('اتحذف'); contentSheet(kind);
+  }
 
   function siteForm() {
     const v = C().settings();
@@ -2112,6 +2252,11 @@ SP.admin = (function () {
     const b = e.target.closest('[data-adm]');
     if (!b) return false;
     const act = b.dataset.adm, id = b.dataset.id;
+    if (act === 'toggle') { toggleFeature(b.dataset.key); return true; }
+    if (act === 'share-del') { deleteShare(id); return true; }
+    if (act === 'share-hide') { hideShare(id, b.dataset.on !== '1'); return true; }
+    if (act === 'content') { contentSheet(b.dataset.kind); return true; }
+    if (act === 'content-del') { deleteContent(b.dataset.kind, id); return true; }
     if (act === 'add-subject') { addSharedSubject(); return true; }
     if (act === 'student') { const row = b.closest('tr'); const em = row ? row.querySelector('td') : null; studentPage(id, em ? em.innerText.replace(' 👑','') : ''); return true; }
     if (act === 'back') { render(); return true; }
@@ -2484,10 +2629,10 @@ window.SP = window.SP || {};
     const act = b.dataset.act, id = b.dataset.id;
     if (act === 'menu') return menuSheet();
     if (act === 'close-sheet') return C.closeSheet();
-    if (act === 'new-subject') return newSubjectSheet();
+    if (act === 'new-subject') return C.feature('subjects') ? newSubjectSheet() : C.toast('إضافة المواد مقفولة من الإدارة', 1);
     if (act === 'new-section') return newSectionSheet(id);
-    if (act === 'upload') return uploadSheet(id);
-    if (act === 'note-sheet') return noteSheet(id);
+    if (act === 'upload') return C.feature('uploads') ? uploadSheet(id) : C.toast('رفع الملفات مقفول من الإدارة', 1);
+    if (act === 'note-sheet') return C.feature('uploads') ? noteSheet(id) : C.toast('رفع الملفات مقفول من الإدارة', 1);
     if (act === 'subject-menu') return subjectMenu(id);
     if (act === 'signout') return C.signOut().then(() => authScreen('login'));
     if (act === 'save-settings') {
