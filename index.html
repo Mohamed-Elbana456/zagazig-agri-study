@@ -536,9 +536,10 @@ SP.core = (function () {
     if (error) throw error;
     state.subjects.push(data); return data;
   }
-  async function addSection({ subjectId, title }) {
+  async function addSection({ subjectId, title, shared }) {
     const { data, error } = await sb.from('sp_sections').insert({
       user_id: state.session.user.id, subject_id: subjectId, title,
+      is_shared: !!shared,
       position: sectionsOfSubject(subjectId).length
     }).select().single();
     if (error) throw error;
@@ -2204,6 +2205,7 @@ SP.admin = (function () {
     const sub = C().subjectOf(subId) || {};
     const secs = C().sectionsOfSubject(subId);
     const sh = C().sheet('<h2>أقسام ' + esc(sub.title || '') + '</h2>' +
+      (sub.is_shared ? '<p class="sub">المادة دي مشتركة، فأي قسم تضيفه هنا بيظهر لكل الطلبة.</p>' : '') +
       '<div class="stack" style="margin-top:10px">' + (secs.length ? secs.map(x =>
         '<div class="file-row" style="cursor:default;gap:6px"><input data-sec="' + x.id + '" value="' + esc(x.title) + '" style="flex:1;min-width:0;padding:6px 8px;font-size:.8rem">' +
         '<button class="btn-ghost" style="color:var(--danger)" data-act="del-sec" data-id="' + x.id + '">×</button></div>').join('')
@@ -2223,7 +2225,7 @@ SP.admin = (function () {
       if (b.dataset.act === 'add-sec') {
         const inp = sh.querySelector('#new-sec'); const t = (inp.value || '').trim();
         if (!t) return C().toast('اكتب اسم القسم', 1);
-        try { await C().addSection({ subjectId: b.dataset.id, title: t }); C().closeSheet(); C().toast('اتضاف'); sectionsSheet(subId); }
+        try { await C().addSection({ subjectId: b.dataset.id, title: t, shared: !!sub.is_shared }); C().closeSheet(); C().toast(sub.is_shared ? 'اتضاف لكل الطلبة' : 'اتضاف'); sectionsSheet(subId); }
         catch (err) { C().toast(C().arErr(err), 1); }
       }
       if (b.dataset.act === 'del-sec') {
@@ -2375,18 +2377,22 @@ SP.admin = (function () {
   }
 
   function addSharedFile(subjectId) {
+    const secs = C().sectionsOfSubject(subjectId);
     const s = C().sheet('<h2>ملف مشترك</h2><p class="sub">هيوصل لكل الطلبة.</p>' +
-      '<div class="field"><label>الملف</label><input type="file" id="af-input" accept=".pdf,application/pdf" style="width:100%"></div>' +
+      '<div class="field"><label>الملف</label><input type="file" id="af-input" accept=".pdf,application/pdf,image/*,.txt,.md,.csv" style="width:100%"></div>' +
+      '<div class="field"><label>القسم (اختياري)</label><select id="af-sec"><option value="">بدون قسم</option>' +
+      secs.map(x => '<option value="' + x.id + '">' + esc(x.title) + '</option>').join('') + '</select></div>' +
       '<div class="hint" id="af-hint"></div>' +
       '<div class="row"><button class="btn btn-soft" data-act="close-sheet">إلغاء</button>' +
       '<button class="btn btn-primary" data-adm="save-file">رفع</button></div>');
     s.querySelector('[data-adm="save-file"]').addEventListener('click', async () => {
       const f = (s.querySelector('#af-input').files || [])[0];
       const hint = s.querySelector('#af-hint');
+      const secId = s.querySelector('#af-sec').value || null;
       if (!f) return C().toast('اختار ملف', 1);
       hint.textContent = 'بيترفع…';
       try {
-        await C().uploadOne(f, subjectId, null, m => { hint.textContent = m; }, true);
+        await C().uploadOne(f, subjectId, secId, m => { hint.textContent = m; }, true);
         C().closeSheet(); C().toast('اترفع لكل الطلبة'); render();
       } catch (err) { C().toast(err.message, 1); }
     });
