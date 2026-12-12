@@ -517,6 +517,8 @@ SP.core = (function () {
     state.ready = true;
     sb.rpc('sp_touch').then(() => {}, () => {});
     try { const a = await sb.rpc('sp_is_admin'); state.isAdmin = a.data === true; } catch (e) { state.isAdmin = false; }
+    try { const o = await sb.rpc('sp_owner_id'); state.ownerId = o.data || null; } catch (e) { state.ownerId = null; }
+    state.isOwner = !!(state.ownerId && state.session && state.ownerId === state.session.user.id);
     return state;
   }
 
@@ -1902,8 +1904,11 @@ SP.admin = (function () {
     html += '<div class="section-title"><h2>المشرفون</h2><button class="btn-ghost" data-adm="add-admin">+ مشرف</button></div>' +
       '<div class="card" style="padding:10px 12px">' + (admins.length ? admins.map(a =>
         '<div style="display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;font-size:.8rem">' +
-        '<span style="flex:1;direction:ltr;text-align:right">' + esc(emailOf[a.user_id] || a.user_id.slice(0, 8)) + ' 👑</span>' +
-        '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-admin" data-id="' + a.user_id + '">×</button></div>').join('')
+        '<span style="flex:1;direction:ltr;text-align:right">' + esc(emailOf[a.user_id] || a.user_id.slice(0, 8)) + ' 👑' +
+        (a.user_id === C().state.ownerId ? ' · صاحب الموقع' : '') + '</span>' +
+        (C().state.isOwner && a.user_id !== C().state.ownerId
+          ? '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-admin" data-id="' + a.user_id + '">×</button>'
+          : '<span class="muted" style="font-size:.7rem">🔒</span>') + '</div>').join('')
         : '<span class="muted" style="font-size:.8rem">مفيش مشرفين</span>') +
       '<div class="hint">المشرف بيقدر يضيف مواد وملفات للكل ويشوف إحصائيات الطلبة. ضيف الإيميل اللي صاحبه عمل حساب بالفعل.</div></div>';
 
@@ -2062,9 +2067,11 @@ SP.admin = (function () {
       (x.is_hidden ? ' · <span style="color:var(--danger)">مخفي عن الطلبة</span>' : '') + '</div>' +
       '<div style="font-size:.76rem;color:var(--ink-2);margin-top:3px;max-height:44px;overflow:hidden">' + esc((x.summary || '').slice(0, 200)) + '</div>' +
       '<div class="row" style="margin-top:6px">' +
-      '<button class="btn btn-soft" style="font-size:.72rem;padding:5px 9px" data-adm="share-hide" data-id="' + x.id + '" data-on="' + (x.is_hidden ? '1' : '0') + '">' +
-      (x.is_hidden ? '👁 أظهره' : '🙈 اخفيه') + '</button>' +
-      '<button class="btn btn-danger" style="font-size:.72rem;padding:5px 9px" data-adm="share-del" data-id="' + x.id + '">حذف</button>' +
+      (x.owner && x.owner === C().state.ownerId
+        ? '<span class="muted" style="font-size:.72rem">🔒 مشاركة صاحب الموقع</span>'
+        : '<button class="btn btn-soft" style="font-size:.72rem;padding:5px 9px" data-adm="share-hide" data-id="' + x.id + '" data-on="' + (x.is_hidden ? '1' : '0') + '">' +
+          (x.is_hidden ? '👁 أظهره' : '🙈 اخفيه') + '</button>' +
+          '<button class="btn btn-danger" style="font-size:.72rem;padding:5px 9px" data-adm="share-del" data-id="' + x.id + '">حذف</button>') +
       '</div></div>').join('');
   }
 
@@ -2103,7 +2110,9 @@ SP.admin = (function () {
       '<b style="font-size:.8rem;display:block">' + esc(x.title || '') + '</b>' +
       '<div class="muted" style="font-size:.68rem;direction:ltr;text-align:right">' + esc(x.email || '') + '</div>' +
       '<div class="muted" style="font-size:.68rem">' + esc(x.subject_title || '') + (x.detail ? ' · ' + esc(x.detail) : '') + ' · ' + fmt(x.at) + '</div></div>' +
-      '<button class="btn-ghost" style="color:var(--danger);font-size:1rem" data-adm="content-del" data-kind="' + kind + '" data-id="' + x.id + '" data-owner="' + (x.owner || '') + '">×</button></div>').join('');
+      (x.owner && x.owner === C().state.ownerId
+        ? '<span style="font-size:.9rem">🔒</span>'
+        : '<button class="btn-ghost" style="color:var(--danger);font-size:1rem" data-adm="content-del" data-kind="' + kind + '" data-id="' + x.id + '" data-owner="' + (x.owner || '') + '">×</button>') + '</div>').join('');
   }
 
   async function deleteContent(kind, id, owner) {
@@ -2128,6 +2137,7 @@ SP.admin = (function () {
   }
 
   async function deleteStudent(uid, email) {
+    if (uid === C().state.ownerId) return C().toast('مش مسموح: ده حساب صاحب الموقع', 1);
     if (!confirm('حساب ' + (email || '') + ' هيتحذف بكل ملفاته وبياناته من الموقع. متأكد؟')) return;
     try {
       const f = await C().sb.rpc('sp_admin_student_files', { p_user: uid });
@@ -2265,10 +2275,10 @@ SP.admin = (function () {
   }
 
   async function removeAdmin(uid) {
-    if (uid === C().state.session.user.id) return C().toast('مش تقدر تشيل نفسك', 1);
+    if (uid === C().state.ownerId) return C().toast('مش مسموح تشيل صلاحية صاحب الموقع', 1);
     if (!confirm('هيتشال من المشرفين. متأكد؟')) return;
-    const r = await C().sb.from('sp_admins').delete().eq('user_id', uid);
-    if (r.error) return C().toast(C().arErr(r.error), 1);
+    const r = await C().sb.rpc('sp_admin_remove_admin', { p_user: uid });
+    if (r.error) return C().toast(String((r.error && r.error.message) || 'مش مسموح'), 1);
     C().toast('اتشال'); render();
   }
 
