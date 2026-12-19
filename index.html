@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: design-2026-12-19e -->
+<!-- build: theme-2026-12-19a -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -542,6 +542,45 @@ SP.core = (function () {
     applyTheme();
     return state.site;
   }
+  const THEME_KEY = 'sp_theme';
+  function themeChoice() {
+    try { const v = localStorage.getItem(THEME_KEY); if (v === 'light' || v === 'dark') return v; } catch (e) {}
+    const u = state.session && state.session.user;
+    const m = u && u.user_metadata && u.user_metadata.theme;
+    return (m === 'light' || m === 'dark') ? m : '';
+  }
+  function systemTheme() {
+    try { return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'; }
+    catch (e) { return 'light'; }
+  }
+  function resolveTheme() {
+    const c = themeChoice();
+    if (c) return c;
+    const s = settings();
+    if (s.theme === 'dark' || s.theme === 'light') return s.theme;
+    return systemTheme();
+  }
+  function syncThemeButtons() {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    document.querySelectorAll('[data-act="theme"]').forEach(b => {
+      b.textContent = dark ? '☀️' : '🌙';
+      b.setAttribute('aria-label', dark ? 'الوضع النهاري' : 'الوضع الليلي');
+      b.title = dark ? 'الوضع النهاري' : 'الوضع الليلي';
+    });
+  }
+  function setTheme(t) {
+    const v = t === 'dark' ? 'dark' : 'light';
+    try { localStorage.setItem(THEME_KEY, v); } catch (e) {}
+    document.documentElement.setAttribute('data-theme', v);
+    syncThemeButtons();
+    if (state.session && sb && sb.auth) {
+      sb.auth.updateUser({ data: { theme: v } })
+        .then(r => { if (!r.error && r.data && r.data.user) state.session.user = r.data.user; })
+        .catch(() => {});
+    }
+    return v;
+  }
+  function toggleTheme() { return setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); }
   function applyTheme() {
     const s = settings();
     const root = document.documentElement;
@@ -550,7 +589,8 @@ SP.core = (function () {
       root.style.setProperty('--green-3', accent);
       root.style.setProperty('--green-2', accent);
     } else { root.style.removeProperty('--green-3'); root.style.removeProperty('--green-2'); }
-    root.setAttribute('data-theme', s.theme === 'dark' ? 'dark' : 'light');
+    root.setAttribute('data-theme', resolveTheme());
+    syncThemeButtons();
     if (s.site_title) document.title = s.site_title;
   }
   function visibleSubjects() { return state.subjects.filter(s => !s.is_hidden); }
@@ -951,7 +991,8 @@ SP.core = (function () {
     progressOf, subjectOf, fileOf, stats, addSubject, addSection, deleteFile, deleteSubject,
     deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote,
     signedUrl, getFileFull, search, route, go, loadAttendance, markAttendance,
-    reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature, waNumber
+    reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature, waNumber,
+    setTheme, toggleTheme, syncThemeButtons, resolveTheme
   };
 })();
 
@@ -967,11 +1008,13 @@ SP.views = (function () {
     return (opts.nav === false ? '<div class="app no-nav">' : '<div class="app">') + inner + '</div>';
   }
 
+  const themeBtn = () => '<button class="iconbtn" data-act="theme" aria-label="الوضع الليلي" title="الوضع الليلي">🌙</button>';
+
   function topbar(title, backHash, actions) {
     return '<div class="topbar">' +
       (backHash ? '<button class="iconbtn" data-go="' + backHash + '" aria-label="رجوع">→</button>' : '') +
       '<h1>' + esc(title) + '</h1>' +
-      (actions || '') + '</div>';
+      themeBtn() + (actions || '') + '</div>';
   }
 
   function nav(active) {
@@ -995,6 +1038,7 @@ SP.views = (function () {
       '<a class="cs" href="https://wa.me/' + waNum + '?text=' + waGreet + '" target="_blank" rel="noopener">' +
       '<img class="avatar" src="' + esc(s.avatar_image || '') + '" alt="">خدمة العملاء</a>' +
       '<h1>' + esc(s.site_title || '') + '</h1>' +
+      themeBtn() +
       '<button class="iconbtn" data-act="menu" aria-label="القائمة">☰</button></div>';
     body += '<div class="hero"><img src="' + esc(heroImg) + '" alt=""><div class="hero-inner">' +
       '<p class="hero-kicker">' + esc(s.college_line || '') + '</p>' +
@@ -2882,6 +2926,10 @@ window.SP = window.SP || {};
   }
 
   /* ---------------- global events ---------------- */
+  try {
+    const appEl = document.getElementById('app');
+    if (appEl && window.MutationObserver) new MutationObserver(() => C().syncThemeButtons()).observe(appEl, { childList: true });
+  } catch (e) {}
   document.addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
     if (go) { e.preventDefault(); C.go(go.dataset.go); return; }
@@ -2909,6 +2957,7 @@ window.SP = window.SP || {};
     if (act === 'note-sheet') return C.feature('uploads') ? noteSheet(id) : C.toast('رفع الملفات مقفول من الإدارة', 1);
     if (act === 'subject-menu') return subjectMenu(id);
     if (act === 'reload-app') { location.replace(location.pathname + '?r=' + Date.now()); return; }
+    if (act === 'theme') { C.toggleTheme(); return; }
     if (act === 'signout') return C.signOut().then(() => authScreen('login'));
     if (act === 'save-settings') {
       if (!C.state.isAdmin) return C.toast('إعدادات الموقع للإدارة بس', 1);
