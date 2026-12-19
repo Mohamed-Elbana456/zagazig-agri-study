@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: accounts-2026-12-19a -->
+<!-- build: accounts-2026-12-19b -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -1097,7 +1097,7 @@ SP.views = (function () {
       '<div class="field"><label>اسمك</label><input type="text" name="owner_name" value="' + esc(s.owner_name || '') + '"></div>' +
       '<button class="btn btn-primary btn-block" data-act="save-settings">حفظ</button></div>' : '') +
       '<div class="card" style="padding:16px;margin-top:12px"><h3 style="margin:0 0 6px;font-size:.95rem">الحساب</h3>' +
-      '<p class="muted" style="font-size:.82rem;margin:0 0 10px">' + esc(email) + '</p>' +
+      '<p class="muted" style="font-size:.82rem;margin:0 0 10px">' + esc(C.emailToUsername(email)) + '</p>' +
       '<button class="btn btn-soft btn-block" data-act="signout">تسجيل الخروج</button></div>' +
       '<p class="muted" style="font-size:.75rem;text-align:center;margin-top:16px">كل ملفاتك محفوظة على حسابك، وتفضل موجودة بعد ما تقفل الموقع.</p>' +
       '</div>';
@@ -2401,7 +2401,7 @@ SP.admin = (function () {
     } catch (err) { if (box) box.textContent = 'فشل: ' + String((err && err.message) || err); }
   }
 
-  async function handleClick(e) {
+  function handleClick(e) {
     const b = e.target.closest('[data-adm]');
     if (!b) return false;
     const act = b.dataset.adm, id = b.dataset.id;
@@ -2432,13 +2432,17 @@ SP.admin = (function () {
     if (act === 'up-avatar') { uploadBranding('avatar_image'); return true; }
     if (act === 'add-file') { addSharedFile(id); return true; }
     if (act === 'del-subject') {
-      if (!(await C().confirmAsk('حذف المادة المشتركة وكل ملفاتها من عند كل الطلبة؟'))) return true;
-      C().deleteSubject(id).then(() => render()).catch(err => C().toast(err.message, 1));
+      C().confirmAsk('حذف المادة المشتركة وكل ملفاتها من عند كل الطلبة؟').then(ok => {
+        if (!ok) return;
+        C().deleteSubject(id).then(() => render()).catch(err => C().toast(err.message, 1));
+      });
       return true;
     }
     if (act === 'del-file') {
-      if (!(await C().confirmAsk('حذف الملف المشترك؟'))) return true;
-      C().deleteFile(id).then(() => render()).catch(err => C().toast(err.message, 1));
+      C().confirmAsk('حذف الملف المشترك؟').then(ok => {
+        if (!ok) return;
+        C().deleteFile(id).then(() => render()).catch(err => C().toast(err.message, 1));
+      });
       return true;
     }
     return false;
