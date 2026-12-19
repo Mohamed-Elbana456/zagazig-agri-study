@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: theme-2026-12-19b -->
+<!-- build: qa-2026-12-19a -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -2845,7 +2845,7 @@ window.SP = window.SP || {};
     const go = async () => {
       const title = s.querySelector('#sec-title').value.trim();
       if (!title) return C.toast('اكتب اسم القسم', 1);
-      const subj = C().subjectOf(subjectId) || {};
+      const subj = C.subjectOf(subjectId) || {};
       try { await C.addSection({ subjectId, title, shared: !!subj.is_shared }); C.closeSheet(); C.toast(subj.is_shared ? 'اتضاف القسم وبيظهر لكل الطلبة' : 'اتضاف القسم'); render(); }
       catch (e) { C.toast(e.message, 1); }
     };
@@ -2911,27 +2911,34 @@ window.SP = window.SP || {};
   function subjectMenu(subjectId) {
     const s = C.sheet('<h2>خيارات المادة</h2><div class="stack" style="margin-top:12px">' +
       '<button class="btn btn-soft btn-block" data-act="menu-rename" data-id="' + subjectId + '">تغيير الاسم</button>' +
-      ((C().subjectOf(subjectId) || {}).user_id === (C().state.session && C().state.session.user.id) ? '<button class="btn btn-danger btn-block" data-act="menu-delete" data-id="' + subjectId + '">حذف المادة وكل ملفاتها</button>' : '<p class="muted" style="font-size:.8rem;margin:0">المادة دي مش بتاعتك، فمش مسموح تحذفها.</p>') +
+      ((C.subjectOf(subjectId) || {}).user_id === (C.state.session && C.state.session.user.id) ? '<button class="btn btn-danger btn-block" data-act="menu-delete" data-id="' + subjectId + '">حذف المادة وكل ملفاتها</button>' : '<p class="muted" style="font-size:.8rem;margin:0">المادة دي مش بتاعتك، فمش مسموح تحذفها.</p>') +
       '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
     s.querySelector('[data-act="menu-delete"]').addEventListener('click', async () => {
-      if (!(await C().confirmAsk('هتتحذف المادة وكل ملفاتها. متأكد؟'))) return;
+      if (!(await C.confirmAsk('هتتحذف المادة وكل ملفاتها. متأكد؟'))) return;
       try { await C.deleteSubject(subjectId); C.closeSheet(); C.toast('اتحذفت المادة'); C.go('#/'); }
       catch (e) { C.toast(e.message, 1); }
     });
-    s.querySelector('[data-act="menu-rename"]').addEventListener('click', async () => {
+    s.querySelector('[data-act="menu-rename"]').addEventListener('click', () => {
       const sub = C.subjectOf(subjectId);
-      const name = prompt('الاسم الجديد للمادة', sub ? sub.title : '');
-      if (!name) return;
-      const { error } = await C.sb.from('sp_subjects').update({ title: name }).eq('id', subjectId);
-      if (error) return C.toast(error.message, 1);
-      sub.title = name; C.closeSheet(); render();
+      const sh = C.sheet('<h2>تغيير اسم المادة</h2>' +
+        '<div class="field"><label>الاسم</label><input id="rn-title" type="text" value="' + esc(sub ? sub.title : '') + '"></div>' +
+        '<div class="row" style="margin-top:12px"><button class="btn btn-primary" id="rn-save">حفظ</button>' +
+        '<button class="btn btn-soft" data-act="close-sheet">إلغاء</button></div>');
+      sh.querySelector('#rn-save').addEventListener('click', async () => {
+        const name = (sh.querySelector('#rn-title').value || '').trim();
+        if (!name) return C.toast('اكتب الاسم', 1);
+        const { error } = await C.sb.from('sp_subjects').update({ title: name }).eq('id', subjectId);
+        if (error) return C.toast(C.arErr(error), 1);
+        if (sub) sub.title = name;
+        C.closeSheet(); C.toast('اتغيّر الاسم'); render();
+      });
     });
   }
 
   /* ---------------- global events ---------------- */
   try {
     const appEl = document.getElementById('app');
-    if (appEl && window.MutationObserver) new MutationObserver(() => C().syncThemeButtons()).observe(appEl, { childList: true });
+    if (appEl && window.MutationObserver) new MutationObserver(() => C.syncThemeButtons()).observe(appEl, { childList: true });
   } catch (e) {}
   document.addEventListener('click', e => {
     const go = e.target.closest('[data-go]');
