@@ -232,6 +232,8 @@ html[data-theme="dark"] .muted,html[data-theme="dark"] .hint,html[data-theme="da
 html[data-theme="dark"] .textbox{background:var(--card);border-color:var(--line)}
 html[data-theme="dark"] .btn-ghost{background:#16211a;border-color:var(--line);color:var(--ink)}
 
+.updatebar{position:fixed;top:0;left:0;right:0;z-index:120;background:#123524;color:#fff;padding:9px 14px;font-size:.8rem;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.updatebar button{background:#8fc93a;color:#123524;border:0;border-radius:8px;padding:6px 12px;font-weight:700;font-family:inherit;margin-inline-start:8px}
 </style>
 </head>
 <body>
@@ -251,6 +253,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
+  BUILD: '2026-12-19a',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -556,14 +559,16 @@ SP.core = (function () {
   }
   async function deleteFile(id) {
     const f = fileOf(id);
-    if (f && f.storage_path) await sb.storage.from('study').remove([f.storage_path]);
+    const mine = !!(f && state.session && f.user_id === state.session.user.id);
+    if (f && f.storage_path && mine) { try { await sb.storage.from('study').remove([f.storage_path]); } catch (e) {} }
     const { error } = await sb.from('sp_files').delete().eq('id', id);
     if (error) throw error;
     state.files = state.files.filter(x => x.id !== id); delete state.progress[id];
   }
   async function deleteSubject(id) {
     const fs = filesOfSubject(id);
-    for (const f of fs) if (f.storage_path) await sb.storage.from('study').remove([f.storage_path]);
+    const uid0 = state.session && state.session.user.id;
+    for (const f of fs) if (f.storage_path && f.user_id === uid0) { try { await sb.storage.from('study').remove([f.storage_path]); } catch (e) {} }
     const { error } = await sb.from('sp_subjects').delete().eq('id', id);
     if (error) throw error;
     state.subjects = state.subjects.filter(s => s.id !== id);
@@ -604,6 +609,14 @@ SP.core = (function () {
   }
 
   /* ---------- upload pipeline ---------- */
+  function textQuality(t) {
+    const s2 = String(t || '');
+    const ar = (s2.match(/[\u0600-\u06FF]/g) || []).length;
+    const junk = (s2.match(/[\u0900-\u097F\u0250-\u02FF\u1D00-\u1DBF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+    const ok = !(s2.length > 200 && junk > 60 && junk > ar * 0.25);
+    return { ok, ar, junk };
+  }
+
   function fixArabicSpacing(t) {
     const toks = t.split(/\s+/).filter(Boolean);
     if (toks.length < 40) return t;
@@ -680,8 +693,9 @@ SP.core = (function () {
     const up = await sb.storage.from('study').upload(path, file, { contentType: file.type || 'application/octet-stream', upsert: true });
     if (up.error) throw up.error;
 
-    const an = text && text.length > 120 ? SP.text.summarize(text, 7, 900) : { summary: '', keyPoints: [] };
-    const qs = text && text.length > 200 ? SP.text.makeQuestions(text, 8) : [];
+    const tq = textQuality(text);
+    const an = text && text.length > 120 && tq.ok ? SP.text.summarize(text, 7, 900) : { summary: '', keyPoints: [] };
+    const qs = text && text.length > 200 && tq.ok ? SP.text.makeQuestions(text, 8) : [];
     const row = {
       id, user_id: uid, subject_id: subjectId, section_id: sectionId || null,
       title: name.replace(/\.[a-z0-9]+$/i, ''), kind, storage_path: path, mime: file.type || null,
@@ -709,8 +723,9 @@ SP.core = (function () {
     const r = await pdfText(blob, null);
     const text = fixArabicSpacing(r.pages.map(p => p.text).join('\n\n'));
     const pages = r.pages.map(p => ({ p: p.p, text: fixArabicSpacing(p.text) }));
-    const an = text && text.length > 120 ? SP.text.summarize(text, 7, 900) : { summary: '', keyPoints: [] };
-    const qs = text && text.length > 200 ? SP.text.makeQuestions(text, 8) : [];
+    const tq = textQuality(text);
+    const an = text && text.length > 120 && tq.ok ? SP.text.summarize(text, 7, 900) : { summary: '', keyPoints: [] };
+    const qs = text && text.length > 200 && tq.ok ? SP.text.makeQuestions(text, 8) : [];
     const up = await sb.from('sp_files').update({
       text_content: text || null, pages: pages, page_count: r.pageCount,
       summary: an.summary || null, key_points: an.keyPoints.length ? an.keyPoints : null,
@@ -944,7 +959,7 @@ SP.views = (function () {
     body += '<div class="card" style="padding:12px;margin-top:10px" id="att-card"><div class="muted" style="font-size:.78rem">بيتحمّل…</div></div>';
 
     body += '<div class="section-title"><h2>الأقسام</h2>' +
-      '<button class="btn-ghost" data-act="new-section" data-id="' + id + '">+ قسم</button></div>';
+      ((C().feature('subjects') && (sub.user_id === (C().state.session && C().state.session.user.id) || C().state.isAdmin)) ? '<button class="btn-ghost" data-act="new-section" data-id="' + id + '">+ قسم</button>' : '') + '</div>';
 
     if (!secs.length && !fs.length) {
       body += '<div class="empty card"><div class="big">📥</div><h3>المادة لسه فاضية</h3>' +
@@ -1092,7 +1107,7 @@ SP.reader = (function () {
     const d = cur.data;
     const kp = d.key_points || [];
     if (!d.summary && !kp.length) {
-      pane.innerHTML = '<div class="empty card"><div class="big">📝</div><h3>مفيش ملخص للملف ده</h3><p>غالبًا الملف صور ممسوحة أو نصه قليل. ضيف ملاحظة نصية بنفس المحتوى وهتلاقي ملخص.</p></div>';
+      pane.innerHTML = '<div class="empty card"><div class="big">📝</div><h3>مفيش ملخص للملف ده</h3><p>لو الملف صور ممسوحة أو خطه مش مقروء آليًا، الملخص والأسئلة مش بيتولّدوا. اقرأ الملف من تبويب «الملف» أو «نص»، أو ضيف ملاحظة نصية بنفس المحتوى وهتلاقي ملخص.</p></div>';
       return;
     }
     pane.innerHTML = '<div class="row" style="margin-bottom:10px">' +
@@ -1224,16 +1239,20 @@ SP.reader = (function () {
     if (d.kind !== 'pdf' || !d.storage_path) {
       cur.tab = 'text'; return renderTab();
     }
-    pane.innerHTML = '<div class="reader" id="reader"><div class="skel" style="height:200px;width:100%"></div></div>' +
+    const szTxt = d.size_bytes ? C().fmtSize(d.size_bytes) : '';
+    pane.innerHTML = '<div class="reader" id="reader"><div style="padding:26px 14px;text-align:center;color:var(--ink-2)">' +
+      '<div class="spin"></div><div style="margin-top:10px;font-size:.82rem">بيتحمّل الملف' + (szTxt ? ' (' + szTxt + ')' : '') + '…</div></div></div>' +
       '<div class="toolbar"><button class="iconbtn" data-pg="-1">›</button>' +
       '<span class="pg" id="pg">…</span>' +
       '<button class="iconbtn" data-pg="1">‹</button>' +
       '<button class="iconbtn" data-zoom="-1">−</button><button class="iconbtn" data-zoom="1">+</button></div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn btn-soft btn-block" data-act="open-native">📱 افتح الملف في تاب جديد</button></div>' +
       '<div class="hint" id="pdfhint"></div>';
 
     try {
       if (!cur.doc) {
         const url = await C().signedUrl(d.storage_path, 3600);
+        cur.url = url;
         cur.doc = await pdfjsLib.getDocument({ url }).promise;
         cur.pages = cur.doc.numPages;
         if (cur.q && d.pages && d.pages.length) {
@@ -1245,7 +1264,8 @@ SP.reader = (function () {
       await draw();
     } catch (e) {
       const r = document.getElementById('reader');
-      if (r) r.innerHTML = '<div style="color:#fff;padding:20px;text-align:center">تعذر عرض الملف.<br><small>' + esc(e.message || '') + '</small></div>';
+      if (r) r.innerHTML = '<div style="color:#fff;padding:20px;text-align:center">تعذر عرض الملف.<br><small>' + esc(e.message || '') + '</small>' +
+        '<div style="margin-top:12px"><button class="btn btn-soft" data-act="retry-pdf">جرّب تاني</button></div></div>';
     }
   }
 
@@ -1259,7 +1279,8 @@ SP.reader = (function () {
     const vp = page.getViewport({ scale });
     let canvas = reader.querySelector('canvas');
     if (!canvas) { canvas = document.createElement('canvas'); reader.innerHTML = ''; reader.appendChild(canvas); }
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    const ratio = Math.min(dpr, 4096 / Math.max(1, vp.width));
     canvas.width = Math.floor(vp.width * ratio);
     canvas.height = Math.floor(vp.height * ratio);
     canvas.style.width = Math.floor(vp.width) + 'px';
@@ -1308,7 +1329,7 @@ SP.reader = (function () {
     if (!t) return false;
     if (t.dataset.tab) { cur.tab = t.dataset.tab; renderTab(); return true; }
     if (t.dataset.pg) { cur.page = Math.min(cur.pages, Math.max(1, cur.page + Number(t.dataset.pg))); draw(); return true; }
-    if (t.dataset.zoom) { cur.scale = Math.min(3, Math.max(0.6, cur.scale + Number(t.dataset.zoom) * 0.25)); draw(); return true; }
+    if (t.dataset.zoom) { cur.scale = Math.min(5, Math.max(0.6, cur.scale + Number(t.dataset.zoom) * 0.25)); draw(); return true; }
     if (t.dataset.prog) { C().setProgress(cur.id, t.dataset.prog).then(() => { document.getElementById('progbar').innerHTML = progBar(); C().toast('اتسجل تقدّمك'); }).catch(err => C().toast(err.message, 1)); return true; }
     if (t.dataset.check != null) {
       const i = Number(t.dataset.check);
@@ -1333,13 +1354,21 @@ SP.reader = (function () {
     if (t.dataset.reveal != null) { const a = document.getElementById('ans-' + t.dataset.reveal); if (a) a.hidden = false; return true; }
     if (t.dataset.judge != null) { if (t.dataset.judge === '1') cur.quiz.right++; cur.quiz.i++; renderQuiz(); return true; }
     const act = t.dataset.act;
+    if (act === 'open-native') {
+      if (cur.url) window.open(cur.url, '_blank', 'noopener');
+      else { const d2 = cur.data || {}; if (d2.storage_path) C().signedUrl(d2.storage_path, 3600).then(u => { cur.url = u; window.open(u, '_blank', 'noopener'); }).catch(err => C().toast(err.message, 1)); }
+      return true;
+    }
+    if (act === 'retry-pdf') { cur.doc = null; renderTab(); return true; }
     if (act === 'start-quiz') { startQuiz(); return true; }
     if (act === 'quiz-restart') { startQuiz(); return true; }
     if (act === 'quiz-exit') { cur.quiz = null; renderTab(); return true; }
     if (act === 'quiz-reveal') { document.getElementById('quiz-a').hidden = false; document.getElementById('quiz-judge').hidden = false; t.hidden = true; return true; }
     if (act === 'file-menu') {
+      const f0 = C().fileOf(cur.id) || {};
+      const mine0 = f0.user_id === (C().state.session && C().state.session.user.id);
       const sh = C().sheet('<h2>خيارات الملف</h2><div class="stack" style="margin-top:10px">' +
-        '<button class="btn btn-danger btn-block" data-act="del-file">حذف الملف</button>' +
+        (mine0 ? '<button class="btn btn-danger btn-block" data-act="del-file">حذف الملف</button>' : '<p class="muted" style="font-size:.8rem;margin:0">الملف ده مش بتاعك، فمش مسموح تحذفه.</p>') +
         '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
       sh.querySelector('[data-act="del-file"]').addEventListener('click', async () => {
         if (!confirm('هيتحذف الملف نهائي. متأكد؟')) return;
@@ -2519,11 +2548,23 @@ window.SP = window.SP || {};
     } catch (e) { box.innerHTML = ''; }
   }
 
+  function fatal(msg) {
+    app().innerHTML = '<div class="pad" style="padding-top:50px"><div class="empty card"><div class="big">📡</div><h3>حصلت مشكلة</h3>' +
+      '<p>' + esc(msg || 'جرّب تحديث الصفحة') + '</p>' +
+      '<div style="margin-top:14px"><button class="btn btn-primary" data-act="reload-app">جرّب تاني</button></div></div></div>';
+  }
+
   async function start() {
     try { await C.load(); }
-    catch (e) { C.toast('مشكلة في تحميل البيانات: ' + (e.message || ''), 1); }
+    catch (e) {
+      app().innerHTML = '<div class="pad" style="padding-top:50px"><div class="empty card"><div class="big">📡</div><h3>مش قادر أحمّل بيانات الموقع</h3>' +
+        '<p>اتأكد من النت وجرّب تاني. لو المشكلة فضلت، كلّم خدمة العملاء.</p>' +
+        '<div class="muted" style="font-size:.72rem;margin-top:6px">' + esc(e.message || '') + '</div>' +
+        '<div style="margin-top:14px"><button class="btn btn-primary" data-act="reload-app">جرّب تاني</button></div></div></div>';
+      return;
+    }
     if (!location.hash) location.hash = '#/';
-    render();
+    try { render(); } catch (e2) { fatal(e2.message); }
   }
 
   /* ---------------- sheets ---------------- */
@@ -2576,7 +2617,8 @@ window.SP = window.SP || {};
     const go = async () => {
       const title = s.querySelector('#sec-title').value.trim();
       if (!title) return C.toast('اكتب اسم القسم', 1);
-      try { await C.addSection({ subjectId, title }); C.closeSheet(); C.toast('اتضاف القسم'); render(); }
+      const subj = C().subjectOf(subjectId) || {};
+      try { await C.addSection({ subjectId, title, shared: !!subj.is_shared }); C.closeSheet(); C.toast(subj.is_shared ? 'اتضاف القسم وبيظهر لكل الطلبة' : 'اتضاف القسم'); render(); }
       catch (e) { C.toast(e.message, 1); }
     };
     s.querySelector('[data-act="create-section"]').addEventListener('click', go);
@@ -2641,7 +2683,7 @@ window.SP = window.SP || {};
   function subjectMenu(subjectId) {
     const s = C.sheet('<h2>خيارات المادة</h2><div class="stack" style="margin-top:12px">' +
       '<button class="btn btn-soft btn-block" data-act="menu-rename" data-id="' + subjectId + '">تغيير الاسم</button>' +
-      '<button class="btn btn-danger btn-block" data-act="menu-delete" data-id="' + subjectId + '">حذف المادة وكل ملفاتها</button>' +
+      ((C().subjectOf(subjectId) || {}).user_id === (C().state.session && C().state.session.user.id) ? '<button class="btn btn-danger btn-block" data-act="menu-delete" data-id="' + subjectId + '">حذف المادة وكل ملفاتها</button>' : '<p class="muted" style="font-size:.8rem;margin:0">المادة دي مش بتاعتك، فمش مسموح تحذفها.</p>') +
       '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
     s.querySelector('[data-act="menu-delete"]').addEventListener('click', async () => {
       if (!confirm('هتتحذف المادة وكل ملفاتها. متأكد؟')) return;
@@ -2685,15 +2727,16 @@ window.SP = window.SP || {};
     if (act === 'upload') return C.feature('uploads') ? uploadSheet(id) : C.toast('رفع الملفات مقفول من الإدارة', 1);
     if (act === 'note-sheet') return C.feature('uploads') ? noteSheet(id) : C.toast('رفع الملفات مقفول من الإدارة', 1);
     if (act === 'subject-menu') return subjectMenu(id);
+    if (act === 'reload-app') { location.replace(location.pathname + '?r=' + Date.now()); return; }
     if (act === 'signout') return C.signOut().then(() => authScreen('login'));
     if (act === 'save-settings') {
       if (!C.state.isAdmin) return C.toast('إعدادات الموقع للإدارة بس', 1);
       const pane = b.closest('.pad');
       const get = n => { const el = pane.querySelector('[name="' + n + '"]'); return el ? el.value.trim() : null; };
-      C.saveSettings({
+      C.saveSite({
         site_title: get('site_title'), college_line: get('college_line'), hero_title: get('hero_title'),
         hero_note: get('hero_note'), owner_name: get('owner_name')
-      }).then(() => { C.toast('اتحفظت الإعدادات'); render(); }).catch(err => C.toast(err.message, 1));
+      }).then(() => { C.toast('اتحفظت الإعدادات لكل الطلبة'); render(); }).catch(err => C.toast(err.message, 1));
       return;
     }
   });
@@ -2707,7 +2750,7 @@ window.SP = window.SP || {};
     if (C.route().name === 'search') runSearch(q);
   });
 
-  window.addEventListener('hashchange', render);
+  window.addEventListener('hashchange', () => { try { render(); } catch (e) { fatal(e.message); } });
 
   /* ---------------- boot ---------------- */
   (async function () {
@@ -2722,6 +2765,26 @@ window.SP = window.SP || {};
     C.sb.auth.onAuthStateChange((evt, session) => {
       if (evt === 'SIGNED_OUT' || (!session && C.state.ready)) { C.state.session = null; C.state.ready = false; authScreen('login'); }
     });
+    (function checkBuild() {
+      try {
+        if (sessionStorage.getItem('sp_build_checked')) return;
+        setTimeout(async () => {
+          try {
+            const r = await fetch('index.html?ts=' + Date.now(), { cache: 'no-store' });
+            const t = await r.text();
+            const m = t.match(/BUILD:\s*'([^']+)'/);
+            sessionStorage.setItem('sp_build_checked', '1');
+            if (m && m[1] && m[1] !== window.APP_CONFIG.BUILD) {
+              const b = document.createElement('div');
+              b.className = 'updatebar';
+              b.innerHTML = 'في نسخة أحدث من الموقع <button id="sp-update">اضغط للتحديث</button>';
+              document.body.appendChild(b);
+              document.getElementById('sp-update').onclick = () => location.replace(location.pathname + '?r=' + Date.now());
+            }
+          } catch (e) {}
+        }, 4000);
+      } catch (e) {}
+    })();
   })();
 
   SP.render = render;
