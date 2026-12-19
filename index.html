@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20c -->
+<!-- build: feat-2026-12-20d -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -355,7 +355,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20c',
+  BUILD: '2026-12-20d',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -2596,8 +2596,12 @@ SP.enh = (function () {
     try { await C().sb.storage.from('study').remove([path]); } catch (e) {}
     const up = await C().sb.storage.from('study').upload(path, blob, { contentType: 'application/pdf', upsert: true });
     if (up.error) throw up.error;
-    const { error } = await C().sb.from('sp_files').update({ enh_path: path, enh_state: 'done' }).eq('id', fileId);
+    const { data: upd, error } = await C().sb.from('sp_files').update({ enh_path: path, enh_state: 'done' }).eq('id', fileId).select('id');
     if (error) throw error;
+    if (!upd || !upd.length) {
+      try { await C().sb.storage.from('study').remove([path]); } catch (e) {}
+      throw new Error('مش مسموح تعدّل الملف ده');
+    }
     return path;
   }
 
@@ -2804,6 +2808,7 @@ SP.admin = (function () {
   async function enhOne(id) {
     const f = C().fileOf(id) || {};
     if (f.kind !== 'pdf' || !f.storage_path) return C().toast('التحسين بيتعمل للـPDF بس', 1);
+    if (!f.is_shared) return C().toast('التحسين للملفات المشتركة بس — ملفات الطلبة الخاصة مش بتتلمس', 1);
     enhMsg('بيتحسّن: ' + (f.title || '') + '…');
     try {
       await SP.enh.save(id, function (p, n) { enhMsg('بيتحسّن: ' + (f.title || '') + ' — صفحة ' + p + ' من ' + n); });
@@ -2812,7 +2817,7 @@ SP.admin = (function () {
     } catch (e) { C().toast('فشل التحسين: ' + (e.message || e), 1); enhMsg('فشل: ' + (e.message || e)); }
   }
   async function enhAll() {
-    const list = (C().state.files || []).filter(function (f) { return f.kind === 'pdf' && f.storage_path && !f.enh_path; });
+    const list = (C().state.files || []).filter(function (f) { return f.kind === 'pdf' && f.is_shared && f.storage_path && !f.enh_path; });
     if (!list.length) return C().toast('كل الملفات ليها نسخة محسّنة');
     if (!(await C().confirmAsk('هيتعمل نسخة محسّنة لـ' + list.length + ' ملف. العملية ممكن تاخد دقايق، سيب الصفحة مفتوحة.', 'ابدأ'))) return;
     let ok = 0, bad = 0;
