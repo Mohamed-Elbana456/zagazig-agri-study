@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: accounts-2026-12-19b -->
+<!-- build: accounts-2026-12-19c -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -1097,7 +1097,7 @@ SP.views = (function () {
       '<div class="field"><label>اسمك</label><input type="text" name="owner_name" value="' + esc(s.owner_name || '') + '"></div>' +
       '<button class="btn btn-primary btn-block" data-act="save-settings">حفظ</button></div>' : '') +
       '<div class="card" style="padding:16px;margin-top:12px"><h3 style="margin:0 0 6px;font-size:.95rem">الحساب</h3>' +
-      '<p class="muted" style="font-size:.82rem;margin:0 0 10px">' + esc(C.emailToUsername(email)) + '</p>' +
+      '<p class="muted" style="font-size:.82rem;margin:0 0 10px">' + esc(C().emailToUsername(email)) + '</p>' +
       '<button class="btn btn-soft btn-block" data-act="signout">تسجيل الخروج</button></div>' +
       '<p class="muted" style="font-size:.75rem;text-align:center;margin-top:16px">كل ملفاتك محفوظة على حسابك، وتفضل موجودة بعد ما تقفل الموقع.</p>' +
       '</div>';
