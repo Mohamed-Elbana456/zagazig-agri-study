@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: qa-2026-12-19c -->
+<!-- build: pdf-2026-12-19a -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -992,7 +992,7 @@ SP.core = (function () {
     deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote,
     signedUrl, getFileFull, search, route, go, loadAttendance, markAttendance,
     reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature, waNumber,
-    setTheme, toggleTheme, syncThemeButtons, resolveTheme
+    setTheme, toggleTheme, syncThemeButtons, resolveTheme, toggleEnh, enhOn
   };
 })();
 
@@ -1251,6 +1251,7 @@ SP.reader = (function () {
       '<div class="pad">' +
       '<div class="tabs" id="tabs">' +
       tabBtn('file', '📄 الملف') + tabBtn('summary', '📌 ملخص') + tabBtn('questions', '❓ أسئلة') + tabBtn('map', '🧠 خريطة') + tabBtn('text', '🔤 نص') +
+      '<button class="tab' + (enhOn() ? ' on' : '') + '" data-act="toggle-enh" title="تحسين وضوح الصفحة">✨ تحسين</button>' +
       '</div>' +
       '<div id="pane"><div class="skel" style="height:220px"></div></div>' +
       '<div id="progbar" style="margin-top:14px"></div>' +
@@ -1456,6 +1457,57 @@ SP.reader = (function () {
     }
   }
 
+  function enhKey(id) { return 'sp_enh_' + id; }
+  function enhOn() {
+    if (!cur || !cur.id) return false;
+    const v = localStorage.getItem(enhKey(cur.id));
+    if (v === '1') return true;
+    if (v === '0') return false;
+    const pages = (cur.data && cur.data.pages) || [];
+    return !!(pages[0] && pages[0].ocr);
+  }
+  function toggleEnh() {
+    if (!cur || !cur.id) return;
+    const next = !enhOn();
+    localStorage.setItem(enhKey(cur.id), next ? '1' : '0');
+    C().toast(next ? 'التحسين شغّال على الملف ده' : 'رجعت للعرض العادي');
+    renderTab(); draw();
+  }
+  function enhanceCanvas(canvas) {
+    try {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      if (!w || !h || w * h > 26e6) return;
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < d.length; i += 4) {
+        hist[(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0]++;
+      }
+      const total = d.length / 4;
+      let lo = 0, hi = 255, acc = 0;
+      const cut = total * 0.02;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= cut) { lo = v; break; } }
+      acc = 0;
+      for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= cut) { hi = v; break; } }
+      if (hi - lo < 30) { lo = 0; hi = 255; }
+      const k = 255 / Math.max(1, hi - lo);
+      const gamma = 1.04;
+      const lut = new Uint8Array(256);
+      for (let v = 0; v < 256; v++) {
+        let x = (v - lo) * k;
+        x = Math.max(0, Math.min(255, x)) / 255;
+        x = Math.pow(x, 1 / gamma) * 255;
+        lut[v] = Math.max(0, Math.min(255, x | 0));
+      }
+      for (let i = 0; i < d.length; i += 4) {
+        d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]];
+      }
+      ctx.putImageData(img, 0, 0);
+      canvas.style.filter = 'contrast(1.04)';
+    } catch (e) { /* لا تعطّل القراءة لو المتصفح رفض */ }
+  }
+
   async function draw() {
     const reader = document.getElementById('reader');
     if (!reader || !cur.doc) return;
@@ -1475,6 +1527,8 @@ SP.reader = (function () {
     const ctx = canvas.getContext('2d');
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    canvas.style.filter = '';
+    if (enhOn()) enhanceCanvas(canvas);
     const pg = document.getElementById('pg');
     if (pg) pg.textContent = cur.page + ' / ' + cur.pages;
   }
@@ -1541,6 +1595,7 @@ SP.reader = (function () {
     if (t.dataset.reveal != null) { const a = document.getElementById('ans-' + t.dataset.reveal); if (a) a.hidden = false; return true; }
     if (t.dataset.judge != null) { if (t.dataset.judge === '1') cur.quiz.right++; cur.quiz.i++; renderQuiz(); return true; }
     const act = t.dataset.act;
+    if (act === 'toggle-enh') { toggleEnh(); return true; }
     if (act === 'open-native') {
       if (cur.url) window.open(cur.url, '_blank', 'noopener');
       else { const d2 = cur.data || {}; if (d2.storage_path) C().signedUrl(d2.storage_path, 3600).then(u => { cur.url = u; window.open(u, '_blank', 'noopener'); }).catch(err => C().toast(err.message, 1)); }
