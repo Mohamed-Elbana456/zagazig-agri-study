@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: accounts-2026-12-19c -->
+<!-- build: accounts-2026-12-19d -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -503,8 +503,8 @@ SP.core = (function () {
     const m = (e && (e.message || e.error_description || e.error)) || '';
     const map = [
       [/invalid login credentials/i, 'الإيميل أو كلمة السر غلط'],
-      [/user already registered/i, 'الإيميل ده مسجل قبل كده، جرّب تسجل دخول'],
-      [/email not confirmed/i, 'لازم تأكيد الإيميل الأول'],
+      [/user already registered/i, 'اسم المستخدم ده محجوز، اختار اسم تاني أو ادخل بحسابك'],
+      [/email not confirmed/i, 'الحساب محتاج تأكيد، كلّم الإدارة'],
       [/password should be at least/i, 'كلمة السر لازم ٦ حروف على الأقل'],
       [/unable to validate email|invalid email/i, 'اكتب إيميل صحيح'],
       [/failed to fetch|network/i, 'في مشكلة في الاتصال، جرّب تاني'],
@@ -1997,7 +1997,7 @@ SP.admin = (function () {
 
     html += '<div class="section-title"><h2>الطلبة</h2><span class="muted">' + students.length + '</span></div>';
     html += '<div class="card" style="padding:8px;overflow:auto"><table style="width:100%;font-size:.78rem;border-collapse:collapse">' +
-      '<tr style="text-align:right;color:var(--ink-2)"><th>الإيميل</th><th>سجّل</th><th>آخر دخول</th><th>رفع</th><th>حذف</th></tr>' +
+      '<tr style="text-align:right;color:var(--ink-2)"><th>اسم المستخدم</th><th>سجّل</th><th>آخر دخول</th><th>رفع</th><th>حذف</th></tr>' +
       students.map(s => '<tr style="border-top:1px solid var(--line);cursor:pointer" data-adm="student" data-id="' + s.user_id + '">' +
         '<td style="padding:6px 2px;direction:ltr;text-align:right">' + esc(C().emailToUsername(s.email) || '—') + (s.is_admin ? ' 👑' : '') + '</td>' +
         '<td>' + fmt(s.joined) + '</td><td>' + fmt(s.last_seen) + '</td><td>' + (s.uploads || 0) + '</td>' +
