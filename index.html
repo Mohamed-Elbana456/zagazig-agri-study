@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: design-2026-12-19d -->
+<!-- build: design-2026-12-19e -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -320,6 +320,8 @@ table td:first-child{font-weight:600}
 input,select,textarea{border-radius:12px;border:1px solid var(--line);padding:10px 12px;background:var(--card)}
 .field label{font-size:.8rem;font-weight:600;color:var(--ink-2)}
 .hint{color:var(--ink-2)}
+
+.admgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 </style>
 </head>
 <body>
@@ -2050,7 +2052,7 @@ SP.admin = (function () {
     const sharedFiles = C().state.files.filter(f => f.is_shared);
 
     let html = '<div class="card" style="padding:14px">' +
-      '<div style="display:flex;gap:10px;flex-wrap:wrap">' +
+      '<div class="admgrid">' +
       stat('الطلبة', stats.students) + stat('نشِط النهارده', stats.active_today) +
       stat('نشِط الأسبوع', stats.active_week) + stat('جديد الأسبوع', stats.new_week) + '</div>' +
       '<div class="hint">ملفات مشتركة: ' + stats.shared_files + ' · ملفات الطلبة الخاصة: ' + stats.private_files + '</div></div>';
