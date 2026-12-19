@@ -1,12 +1,15 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: pdf-2026-12-19b -->
+<!-- build: feat-2026-12-20a -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="هندسة زراعية">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>ملازم هندسة زراعية</title>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -322,12 +325,23 @@ input,select,textarea{border-radius:12px;border:1px solid var(--line);padding:10
 .hint{color:var(--ink-2)}
 
 .admgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.iconbtn.on{background:var(--green-2);color:#fff;border-color:var(--green-2)}
+.reader.night{background:#211a14 !important}
+.quick{display:flex;gap:8px;margin:12px 0 4px}
+.qbtn{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;border-radius:16px;background:var(--card);border:1px solid var(--line);font-size:.76rem;font-weight:600;color:var(--ink);box-shadow:var(--shadow)}
+.qbtn b{font-size:1.15rem}
+.qbtn:active{transform:scale(.97)}
 </style>
 </head>
 <body>
 <div id="app" class="app"></div>
 <div id="toast" class="toast" hidden></div>
 <div id="sheet" class="sheet-wrap" hidden></div>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function () {}); });
+}
+</script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script>
@@ -341,7 +355,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-19a',
+  BUILD: '2026-12-20a',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -675,7 +689,7 @@ SP.core = (function () {
       sb.from('sp_progress').select('file_id,status,pages_read,quiz_score,quiz_total,last_opened'),
       sb.from('sp_settings').select('user_id,site_title,uni_name,hero_title,college_line,owner_name,hero_note,hero_image,avatar_image,whatsapp_number,footer_text,accent,theme').order('created_at', { ascending: true }).limit(1).maybeSingle(),
       sb.from('sp_exams').select('id,title,exam_date,subject_id').order('exam_date', { ascending: true }).limit(50),
-      sb.from('sp_announcements').select('id,body,created_at').order('created_at', { ascending: false }).limit(10),
+      sb.from('sp_announcements').select('id,body,created_at').order('created_at', { ascending: false }).limit(50),
       sb.from('sp_shares').select('id,title,summary,author,created_at,subject_id,file_id,is_hidden').order('created_at', { ascending: false }).limit(40),
       sb.from('sp_site').select('*').maybeSingle()
     ]);
@@ -1052,6 +1066,10 @@ SP.views = (function () {
       '</div></div>';
 
     body += '<div class="pad">';
+    body += '<div class="quick">' +
+      '<button class="qbtn" data-go="#/progress"><b>📈</b>تقدمي</button>' +
+      '<button class="qbtn" data-go="#/schedule"><b>🗓️</b>الجدول</button>' +
+      '<button class="qbtn" data-go="#/news"><b>📢</b>إعلانات</button></div>';
     const ex = (st.exams || []).filter(x => {
       const d = Math.round((new Date(x.exam_date) - new Date(new Date().toDateString())) / 86400000);
       return d >= 0 && d <= 3;
@@ -1234,6 +1252,44 @@ SP.views = (function () {
   return { shell, topbar, nav, home, subject, fileRow, search, searchResults, settings };
 })();
 
+/* ===== ai.js ===== */
+SP.ai = (function () {
+  const C = () => SP.core;
+  const MSG = {
+    rate: 'الخدمة مشغولة دلوقتي (حد الاستخدام)، جرّب بعد شوية',
+    no_key: 'خدمة الذكاء الاصطناعي لسه بتتظبط، جرّب بعد شوية',
+    no_text: 'الملف ده مفيهوش نص كفاية',
+    no_match: 'مش لاقي الإجابة في نص المحاضرة',
+    forbidden: 'مش مسموح تستخدم الملف ده',
+    auth: 'لازم تسجل دخول الأول',
+    question: 'اكتب سؤالك الأول',
+    passage: 'مفيش نص كفاية للشرح',
+    server: 'حصلت مشكلة، جرّب تاني'
+  };
+  async function call(action, opts) {
+    const s = C().state.session;
+    if (!s || !s.access_token) throw new Error(MSG.auth);
+    const url = window.APP_CONFIG.SUPABASE_URL + '/functions/v1/ai';
+    let r;
+    try {
+      r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.access_token, apikey: window.APP_CONFIG.SUPABASE_ANON_KEY },
+        body: JSON.stringify(Object.assign({ action: action }, opts || {}))
+      });
+    } catch (e) { throw new Error('النت قطع، جرّب تاني'); }
+    let d = {};
+    try { d = await r.json(); } catch (e) {}
+    if (!r.ok || d.ok === false) {
+      const err = new Error(MSG[d.error] || d.message || MSG.server);
+      err.code = d.error || ('http' + r.status);
+      throw err;
+    }
+    return d;
+  }
+  return { call: call, MSG: MSG };
+})();
+
 /* ===== reader.js ===== */
 /* شاشة الملف: قارئ PDF، ملخص، أسئلة، نص */
 window.SP = window.SP || {};
@@ -1243,15 +1299,16 @@ SP.reader = (function () {
   const cur = { id: null, data: null, doc: null, page: 1, pages: 1, scale: 1, tab: 'file', q: '', quiz: null, url: null };
 
   function file(id, q) {
-    cur.id = id; cur.q = q || ''; cur.tab = 'file'; cur.page = 1; cur.scale = 1; cur.doc = null; cur.quiz = null;
+    cur.id = id; cur.q = q || ''; cur.tab = 'file'; cur.page = 1; cur.scale = 1; cur.doc = null; cur.quiz = null; cur.aiSum = null; cur.aiTerms = null;
     const f = C().fileOf(id) || {};
     const sub = C().subjectOf(f.subject_id);
     const body = SP.views.topbar(f.title || 'ملف', sub ? '#/s/' + sub.id : '#/',
+      '<button class="iconbtn' + (enhOn() ? ' on' : '') + '" data-act="toggle-enh" aria-label="تحسين الوضوح" title="تحسين وضوح الصفحة">✨</button>' +
+      '<button class="iconbtn' + (nightOn() ? ' on' : '') + '" data-act="toggle-night" aria-label="قراءة ليلية" title="قراءة ليلية مريحة">🌙</button>' +
       '<button class="iconbtn" data-act="file-menu" data-id="' + id + '" aria-label="خيارات">⋯</button>') +
       '<div class="pad">' +
       '<div class="tabs" id="tabs">' +
       tabBtn('file', '📄 الملف') + tabBtn('summary', '📌 ملخص') + tabBtn('questions', '❓ أسئلة') + tabBtn('map', '🧠 خريطة') + tabBtn('text', '🔤 نص') +
-      '<button class="tab' + (enhOn() ? ' on' : '') + '" data-act="toggle-enh" title="تحسين وضوح الصفحة">✨ تحسين</button>' +
       '</div>' +
       '<div id="pane"><div class="skel" style="height:220px"></div></div>' +
       '<div id="progbar" style="margin-top:14px"></div>' +
@@ -1302,6 +1359,13 @@ SP.reader = (function () {
       '<button class="btn btn-soft" data-act="speak">🔊 اسمع الملخص</button>' +
       (C().feature('sharing') ? '<button class="btn btn-soft" data-act="share">🤝 شارك مع الزملاء</button>' : '') +
       '<button class="btn btn-ghost" data-act="stop-speak" hidden id="stop-speak">إيقاف</button></div>' +
+      '<div class="row" style="margin-bottom:10px">' +
+      '<button class="btn btn-soft" style="flex:1" data-act="ai-summary">✨ لخّص بالذكاء الاصطناعي</button>' +
+      '<button class="btn btn-soft" style="flex:1" data-act="ai-terms">🔤 مصطلحات إنجليزي</button></div>' +
+      (cur.aiSum && cur.aiSum.summary ? '<div class="card" style="padding:12px;margin-bottom:10px;border-color:var(--green-3)"><div class="muted" style="font-size:.72rem;margin-bottom:4px">ملخص الذكاء الاصطناعي</div><div style="white-space:pre-wrap;line-height:1.9">' + esc(cur.aiSum.summary) + '</div>' +
+        ((cur.aiSum.key_points || []).length ? '<ul style="margin:10px 0 0;padding-inline-start:18px">' + cur.aiSum.key_points.map(function (k) { return '<li style="margin-bottom:5px">' + esc(k) + '</li>'; }).join('') + '</ul>' : '') + '</div>' : '') +
+      (cur.aiTerms && cur.aiTerms.length ? '<div class="card" style="padding:12px;margin-bottom:10px"><div class="muted" style="font-size:.72rem;margin-bottom:6px">مصطلحات إنجليزي ومعناها</div>' +
+        cur.aiTerms.map(function (t) { return '<div style="margin-bottom:5px;font-size:.85rem"><b dir="ltr">' + esc(t.en) + '</b> = ' + esc(t.ar || '') + '</div>'; }).join('') + '</div>' : '') +
       '<div class="textbox" style="margin-bottom:12px">' + esc(d.summary || '') + '</div>' +
       (kp.length ? '<h3 style="font-size:.95rem;margin:14px 0 8px">أهم النقاط</h3><ul class="kp card" style="padding:14px 14px 14px 28px">' +
         kp.map(k => '<li>' + esc(k) + '</li>').join('') + '</ul>' : '');
@@ -1316,6 +1380,7 @@ SP.reader = (function () {
     pane.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">' +
       '<span class="pill">' + qs.length + ' سؤال</span>' +
       '<button class="btn btn-primary" data-act="start-quiz">ابدأ الاختبار</button></div>' +
+      '<div class="row" style="margin-bottom:10px"><button class="btn btn-soft btn-block" data-act="ai-quiz">✨ أسئلة جديدة بالذكاء الاصطناعي</button></div>' +
       '<div class="stack">' + qs.map((q, i) => '<div class="qa"><p class="q">' + (i + 1) + '. ' + esc(q.q) + '</p>' +
         '<input type="text" id="in-' + i + '" placeholder="اكتب إجابتك هنا…" style="width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:10px;background:#fbf9f3">' +
         '<div class="row" style="margin-top:6px">' +
@@ -1377,7 +1442,7 @@ SP.reader = (function () {
       .map(function (x) { return x.trim(); })
       .filter(function (x) { return x.split(' ').length >= 3; });
   }
-  function showExplain(raw) {
+  function showExplainLocal(raw) {
     const text = (raw || '').slice(0, 1600);
     const sents = splitSentences(text);
     const key = sents.slice(0, 4).map(function (x) {
@@ -1434,15 +1499,27 @@ SP.reader = (function () {
       '<span class="pg" id="pg">…</span>' +
       '<button class="iconbtn" data-pg="1">‹</button>' +
       '<button class="iconbtn" data-zoom="-1">−</button><button class="iconbtn" data-zoom="1">+</button></div>' +
-      '<div class="row" style="margin-top:8px"><button class="btn btn-soft btn-block" data-act="open-native">📱 افتح الملف في تاب جديد</button></div>' +
+      '<div class="row" style="margin-top:8px"><button class="btn btn-soft" style="flex:1" data-act="offline-save">⬇️ نزّل للمذاكرة بدون نت</button>' +
+      '<button class="btn btn-ghost" style="flex:1" data-act="share-link">🔗 شارك الملف</button></div>' +
       '<div class="hint" id="pdfhint"></div>';
 
     try {
       if (!cur.doc) {
-        const url = await C().signedUrl(d.storage_path, 3600);
+        let url = null;
+        const off = await offlineInfo(cur.id);
+        if (off && off.blob && Number(off.pages) === (d.pages || []).length) {
+          try { url = URL.createObjectURL(off.blob); } catch (e) { url = null; }
+        }
+        if (!url) url = await C().signedUrl(d.storage_path, 3600);
         cur.url = url;
         cur.doc = await pdfjsLib.getDocument({ url }).promise;
         cur.pages = cur.doc.numPages;
+        const saved = Number((function () { try { return localStorage.getItem(pgKey(cur.id)); } catch (e) { return 0; } })() || 0);
+        if (!cur.q && saved > 1 && saved <= cur.pages) {
+          cur.page = saved;
+          const hint = document.getElementById('pdfhint');
+          if (hint) hint.textContent = 'كمّلت من صفحة ' + saved + ' — كمّل عادي';
+        }
         if (cur.q && d.pages && d.pages.length) {
           const nq = SP.text.norm(cur.q);
           const hit = d.pages.find(p => SP.text.norm(p.text).includes(nq));
@@ -1464,7 +1541,9 @@ SP.reader = (function () {
     if (v === '1') return true;
     if (v === '0') return false;
     const pages = (cur.data && cur.data.pages) || [];
-    return !!(pages[0] && pages[0].ocr);
+    if (pages[0] && pages[0].ocr) return true;
+    const sv = C().settings().auto_enhance;
+    return !(sv === 0 || sv === '0' || sv === false || sv === 'off');
   }
   function toggleEnh() {
     if (!cur || !cur.id) return;
@@ -1473,6 +1552,178 @@ SP.reader = (function () {
     C().toast(next ? 'التحسين شغّال على الملف ده' : 'رجعت للعرض العادي');
     renderTab(); draw();
   }
+  /* ---------------- قراءة ليلية + متابعة + بدون نت ---------------- */
+  function nightKey() { return 'sp_night'; }
+  function nightOn() { try { return localStorage.getItem(nightKey()) === '1'; } catch (e) { return false; } }
+  function toggleNight() {
+    const next = !nightOn();
+    try { localStorage.setItem(nightKey(), next ? '1' : '0'); } catch (e) {}
+    C().toast(next ? 'قراءة ليلية مريحة' : 'رجعت للعرض العادي');
+    const btn = document.querySelector('[data-act="toggle-night"]');
+    if (btn) btn.classList.toggle('on', next);
+    draw();
+  }
+  function pgKey(id) { return 'sp_pg_' + id; }
+  function savePage() {
+    if (!cur || !cur.id || !cur.page) return;
+    try { localStorage.setItem(pgKey(cur.id), String(cur.page)); } catch (e) {}
+    const prev = C().progressOf(cur.id) || {};
+    C().sb.from('sp_progress').upsert({
+      user_id: C().state.session.user.id, file_id: cur.id,
+      status: prev.status === 'done' ? 'done' : 'studying',
+      pages_read: cur.page, last_opened: new Date().toISOString()
+    }, { onConflict: 'file_id' }).then(function () {}, function () {});
+  }
+  const IDB = (function () {
+    let p = null;
+    function db() {
+      if (p) return p;
+      p = new Promise(function (res, rej) {
+        const r = indexedDB.open('sp_off', 1);
+        r.onupgradeneeded = function () { const d = r.result; if (!d.objectStoreNames.contains('files')) d.createObjectStore('files', { keyPath: 'id' }); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+      });
+      return p;
+    }
+    function tx(mode, fn) {
+      return db().then(function (d) {
+        return new Promise(function (res, rej) {
+          const t = d.transaction('files', mode), s = t.objectStore('files'), q = fn(s);
+          t.oncomplete = function () { res(q && q.result); };
+          t.onerror = function () { rej(t.error); };
+        });
+      });
+    }
+    return {
+      put: function (row) { return tx('readwrite', function (s) { return s.put(row); }); },
+      get: function (id) { return tx('readonly', function (s) { return s.get(id); }); },
+      all: function () { return tx('readonly', function (s) { return s.getAll(); }); },
+      del: function (id) { return tx('readwrite', function (s) { return s.delete(id); }); }
+    };
+  })();
+  async function offlineSave() {
+    const d = cur.data || {};
+    if (!d.storage_path) return C().toast('الملف ده مش فيه PDF ينزل', 1);
+    C().toast('بينزل الملف للجهاز…');
+    try {
+      const url = await C().signedUrl(d.storage_path, 3600);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('التحميل فشل');
+      const blob = await res.blob();
+      await IDB.put({ id: cur.id, blob: blob, title: d.title || '', pages: (d.pages || []).length, at: Date.now() });
+      C().toast('بقى متاح بدون نت ✅');
+      renderTab();
+    } catch (e) { C().toast('مش قادر أنزّل الملف، اتأكد من النت', 1); }
+  }
+  async function offlineInfo(id) {
+    try { const r = await IDB.get(id); return r || null; } catch (e) { return null; }
+  }
+  function shareLink() {
+    const f = C().fileOf(cur.id) || {};
+    const url = location.origin + '/#/f/' + cur.id;
+    const title = (f.title || (cur.data && cur.data.title) || 'ملف');
+    if (navigator.share) {
+      navigator.share({ title: title, text: 'الملف ده من ملازم هندسة زراعية: ' + title, url: url }).catch(function () {});
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () { C().toast('اتنسخ اللينك، ابعته لزميلك'); }, function () { C().toast(url); });
+      return;
+    }
+    C().toast(url);
+  }
+
+  /* ---------------- الذكاء الاصطناعي داخل القارئ ---------------- */
+  function aiBusy(btn, on, label) {
+    if (!btn) return;
+    if (on) { btn.dataset.old = btn.textContent; btn.disabled = true; btn.textContent = label || '⏳ بيجهّز…'; }
+    else { btn.disabled = false; if (btn.dataset.old) btn.textContent = btn.dataset.old; }
+  }
+  function askSheet(prefill) {
+    const sh = C().sheet('<h2>🤖 مساعد المادة</h2><p class="sub">بيسأل من نص المحاضرة دي بس، ومش بيجيب حاجة من برّه.</p>' +
+      '<div class="field"><label>سؤالك</label><input type="text" id="ai-q" placeholder="مثال: إيه الفرق بين الخلية النباتية والحيوانية؟" value="' + esc(prefill || '') + '"></div>' +
+      '<div id="ai-a" style="margin:6px 0 10px"></div>' +
+      '<div class="row"><button class="btn btn-primary" data-act="ai-ask-go">اسأل</button>' +
+      '<button class="btn btn-soft" data-act="close-sheet">إغلاق</button></div>');
+    const inp = sh.querySelector('#ai-q');
+    if (inp) inp.focus();
+    return sh;
+  }
+  async function askGo(btn) {
+    const inp = document.getElementById('ai-q');
+    const box = document.getElementById('ai-a');
+    const q = (inp && inp.value || '').trim();
+    if (q.length < 3) return C().toast('اكتب سؤالك الأول', 1);
+    box.innerHTML = '<div class="card" style="padding:12px"><div class="spin"></div> بدوّر في المحاضرة…</div>';
+    aiBusy(btn, true);
+    try {
+      const d = await SP.ai.call('ask', { fileId: cur.id, question: q });
+      box.innerHTML = '<div class="card" style="padding:12px;white-space:pre-wrap;line-height:1.9">' + esc(d.text || '') + '</div>' +
+        '<div class="muted" style="font-size:.72rem;margin-top:6px">المصدر: ' + esc((d.source && d.source.title) || (cur.data && cur.data.title) || 'الملف') + (d.cached ? ' · من الكاش' : '') + '</div>';
+    } catch (e) {
+      box.innerHTML = '<div class="card" style="padding:12px;color:#b23b3b">' + esc(e.message) + '</div>';
+    }
+    aiBusy(btn, false);
+  }
+  async function aiExplain(raw) {
+    const text = String(raw || '').slice(0, 3000);
+    if (text.length < 20) return C().toast('مفيش نص كفاية للشرح', 1);
+    C().sheet('<h2>💡 شرح ببساطة</h2><div id="ai-ex" class="card" style="margin-top:10px;padding:12px"><div class="spin"></div> بيفسّر…</div>' +
+      '<button class="btn btn-soft btn-block" style="margin-top:10px" data-act="close-sheet">تمام</button>');
+    try {
+      const d = await SP.ai.call('explain', { fileId: cur.id, text: text });
+      const box = document.getElementById('ai-ex');
+      if (box) box.innerHTML = '<div style="white-space:pre-wrap;line-height:1.9">' + esc(d.text || '') + '</div>';
+    } catch (e) {
+      const box = document.getElementById('ai-ex');
+      if (box) box.innerHTML = '<div style="color:#b23b3b">' + esc(e.message) + '</div>';
+      showExplainLocal(text);
+    }
+  }
+  async function aiSummary(btn) {
+    aiBusy(btn, true, '⏳ بيلخّص…');
+    try {
+      const d = await SP.ai.call('summary', { fileId: cur.id });
+      cur.aiSum = d;
+      renderSummary(document.getElementById('pane'));
+      C().toast('جاهز ✅');
+    } catch (e) { C().toast(e.message, 1); }
+    aiBusy(btn, false);
+  }
+  async function aiQuiz(btn) {
+    aiBusy(btn, true, '⏳ بيجهّز أسئلة…');
+    try {
+      const d = await SP.ai.call('quiz', { fileId: cur.id });
+      const qs = (d.questions || []).filter(function (x) { return x && x.q && x.a; });
+      if (!qs.length) throw new Error('مقدرتش أجيب أسئلة من النص ده');
+      cur.quiz = { list: qs, i: 0, right: 0 };
+      renderQuiz();
+    } catch (e) { C().toast(e.message, 1); }
+    aiBusy(btn, false);
+  }
+  async function aiTerms(btn) {
+    aiBusy(btn, true, '⏳ بيجيب المصطلحات…');
+    try {
+      const d = await SP.ai.call('terms', { fileId: cur.id });
+      cur.aiTerms = (d.terms || []).filter(function (x) { return x && x.en; });
+      renderSummary(document.getElementById('pane'));
+    } catch (e) { C().toast(e.message, 1); }
+    aiBusy(btn, false);
+  }
+  async function aiWhy(btn, q, a) {
+    const box = document.getElementById('why-box');
+    if (box) box.innerHTML = '<div class="spin"></div> بيفسّر…';
+    aiBusy(btn, true, '⏳');
+    try {
+      const d = await SP.ai.call('why', { fileId: cur.id, question: q, answer: a });
+      if (box) box.innerHTML = '<div style="white-space:pre-wrap;line-height:1.85">' + esc(d.text || '') + '</div>';
+    } catch (e) {
+      if (box) box.innerHTML = '<div style="color:#b23b3b">' + esc(e.message) + '</div>';
+    }
+    aiBusy(btn, false);
+  }
+
   function enhanceCanvas(canvas) {
     try {
       const ctx = canvas.getContext('2d');
@@ -1529,6 +1780,9 @@ SP.reader = (function () {
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     canvas.style.filter = '';
     if (enhOn()) enhanceCanvas(canvas);
+    if (nightOn()) { canvas.style.filter = (canvas.style.filter ? canvas.style.filter + ' ' : '') + 'sepia(.32) brightness(.92) contrast(.93)'; reader.classList.add('night'); }
+    else reader.classList.remove('night');
+    savePage();
     const pg = document.getElementById('pg');
     if (pg) pg.textContent = cur.page + ' / ' + cur.pages;
   }
@@ -1566,7 +1820,7 @@ SP.reader = (function () {
 
   /* ---------------- events ---------------- */
   function handleClick(e) {
-    const t = e.target.closest('[data-tab],[data-pg],[data-zoom],[data-prog],[data-reveal],[data-judge],[data-check],[data-act]');
+    const t = e.target.closest('[data-tab],[data-pg],[data-zoom],[data-prog],[data-reveal],[data-judge],[data-check],[data-why],[data-act]');
     if (!t) return false;
     if (t.dataset.tab) { cur.tab = t.dataset.tab; renderTab(); return true; }
     if (t.dataset.pg) { cur.page = Math.min(cur.pages, Math.max(1, cur.page + Number(t.dataset.pg))); draw(); return true; }
@@ -1588,14 +1842,30 @@ SP.reader = (function () {
       const color = pct >= 70 ? 'var(--green-3)' : pct >= 40 ? '#b8860b' : '#b23b3b';
       fb.innerHTML = '<b style="color:' + color + '">' + pct + '% صح</b>' +
         (missing.length ? '<div class="muted">ناقص عندك: ' + esc(missing.slice(0, 6).join(' · ')) + '</div>' : '<div class="muted">إجابة كاملة 👌</div>');
+      if (pct < 70) fb.innerHTML += '<button class="btn btn-ghost" style="font-size:.76rem;margin-top:4px" data-why="' + i + '">🤖 ليه إجابتي مش دقيقة؟</button><div id="why-box" style="margin-top:6px;font-size:.8rem"></div>';
       const ansEl = document.getElementById('ans-' + i);
       if (ansEl) ansEl.hidden = false;
       return true;
     }
     if (t.dataset.reveal != null) { const a = document.getElementById('ans-' + t.dataset.reveal); if (a) a.hidden = false; return true; }
     if (t.dataset.judge != null) { if (t.dataset.judge === '1') cur.quiz.right++; cur.quiz.i++; renderQuiz(); return true; }
+    if (t.dataset.why != null) {
+      const i2 = Number(t.dataset.why);
+      const q2 = (cur.data.questions || [])[i2] || {};
+      const v2 = (document.getElementById('in-' + i2) || {}).value || '';
+      aiWhy(t, q2.q || '', v2);
+      return true;
+    }
     const act = t.dataset.act;
     if (act === 'toggle-enh') { toggleEnh(); return true; }
+    if (act === 'toggle-night') { toggleNight(); return true; }
+    if (act === 'offline-save') { offlineSave(); return true; }
+    if (act === 'share-link') { shareLink(); return true; }
+    if (act === 'ai-summary') { aiSummary(t); return true; }
+    if (act === 'ai-terms') { aiTerms(t); return true; }
+    if (act === 'ai-quiz') { aiQuiz(t); return true; }
+    if (act === 'ai-ask') { askSheet(''); return true; }
+    if (act === 'ai-ask-go') { askGo(t); return true; }
     if (act === 'open-native') {
       if (cur.url) window.open(cur.url, '_blank', 'noopener');
       else { const d2 = cur.data || {}; if (d2.storage_path) C().signedUrl(d2.storage_path, 3600).then(u => { cur.url = u; window.open(u, '_blank', 'noopener'); }).catch(err => C().toast(err.message, 1)); }
@@ -1610,6 +1880,9 @@ SP.reader = (function () {
       const f0 = C().fileOf(cur.id) || {};
       const mine0 = f0.user_id === (C().state.session && C().state.session.user.id);
       const sh = C().sheet('<h2>خيارات الملف</h2><div class="stack" style="margin-top:10px">' +
+        '<button class="btn btn-soft btn-block" data-act="ai-ask">🤖 اسأل عن المحاضرة</button>' +
+        '<button class="btn btn-soft btn-block" data-act="share-link">🔗 شارك الملف مع زميل</button>' +
+        '<button class="btn btn-soft btn-block" data-act="offline-save">⬇️ نزّل للمذاكرة بدون نت</button>' +
         (mine0 ? '<button class="btn btn-danger btn-block" data-act="del-file">حذف الملف</button>' : '<p class="muted" style="font-size:.8rem;margin:0">الملف ده مش بتاعك، فمش مسموح تحذفه.</p>') +
         '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
       const delBtn = sh.querySelector('[data-act="del-file"]');
@@ -1686,7 +1959,7 @@ SP.reader = (function () {
         const sel = box && window.getSelection && box.contains(window.getSelection().anchorNode) ? String(window.getSelection()).trim() : '';
         src = sel || full.slice(0, 700);
       }
-      showExplain(src);
+      aiExplain(src);
       return true;
     }
     if (act === 'show-all-text') { const d = cur.data.text_content || ''; document.getElementById('fulltext').textContent = d; t.remove(); return true; }
@@ -2124,6 +2397,113 @@ SP.study = (function () {
 /* ===== admin.js ===== */
 /* لوحة الإدارة — مخفية، للمشرف فقط */
 window.SP = window.SP || {};
+/* ===== more.js: تقدمي · إعلانات الكلية · الجدول ===== */
+SP.more = (function () {
+  const C = () => SP.core;
+  const esc = s => C().esc(s);
+  const DAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
+
+  function bar(pct) {
+    return '<div style="height:8px;border-radius:8px;background:var(--sand-2);overflow:hidden"><div style="height:100%;width:' + Math.max(0, Math.min(100, pct)) + '%;background:linear-gradient(90deg,var(--green-3),var(--leaf))"></div></div>';
+  }
+
+  async function progressPage() {
+    const app = document.getElementById('app');
+    app.innerHTML = SP.views.topbar('تقدمي', '#/') + '<div class="pad"><div class="skel" style="height:120px"></div></div>' + SP.views.nav('home');
+    const st = C().state;
+    const files = st.files || [];
+    const g = C().stats(files);
+    let log = [];
+    try {
+      const r = await C().sb.from('sp_study_log').select('minutes,created_at').order('created_at', { ascending: false }).limit(400);
+      log = r.data || [];
+    } catch (e) {}
+    const weekAgo = Date.now() - 7 * 864e5;
+    const week = log.filter(x => new Date(x.created_at).getTime() >= weekAgo);
+    const mins = week.reduce((a, x) => a + (Number(x.minutes) || 0), 0);
+    const days = new Set(week.map(x => String(x.created_at).slice(0, 10))).size;
+    const scored = Object.keys(st.progress || {}).map(k => st.progress[k]).filter(p => p.quiz_total > 0);
+    const qAvg = scored.length ? Math.round(scored.reduce((a, p) => a + (p.quiz_score || 0) / p.quiz_total, 0) * 100 / scored.length) : 0;
+    const lastOpened = Object.keys(st.progress || {}).map(k => st.progress[k]).filter(p => p.last_opened).sort((a, b) => new Date(b.last_opened) - new Date(a.last_opened))[0];
+
+    let html = '<div class="card" style="padding:16px">' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end"><div><div class="muted" style="font-size:.76rem">خلصت من المنهج</div>' +
+      '<div style="font-size:2rem;font-weight:800;line-height:1.1">' + g.pct + '%</div></div>' +
+      '<div class="muted" style="font-size:.8rem">' + g.done + ' من ' + g.total + ' ملف</div></div>' +
+      '<div style="margin-top:10px">' + bar(g.pct) + '</div></div>';
+
+    html += '<div class="row" style="margin-top:10px">' +
+      '<div class="card" style="flex:1;padding:12px"><div class="muted" style="font-size:.72rem">مذاكرة الأسبوع</div><div style="font-weight:800;font-size:1.1rem">' + mins + ' دقيقة</div></div>' +
+      '<div class="card" style="flex:1;padding:12px"><div class="muted" style="font-size:.72rem">أيام مذاكرة</div><div style="font-weight:800;font-size:1.1rem">' + days + ' يوم</div></div>' +
+      '<div class="card" style="flex:1;padding:12px"><div class="muted" style="font-size:.72rem">متوسط الاختبارات</div><div style="font-weight:800;font-size:1.1rem">' + (scored.length ? qAvg + '%' : '—') + '</div></div></div>';
+
+    if (lastOpened) {
+      const f = C().fileOf(lastOpened.file_id);
+      if (f) html += '<button class="card" style="width:100%;text-align:right;padding:12px;margin-top:10px;display:flex;gap:10px;align-items:center" data-go="#/f/' + f.id + '">' +
+        '<div style="font-size:1.4rem">▶️</div><div style="flex:1"><b style="font-size:.88rem">كمّل من حيث وقفت</b>' +
+        '<div class="muted" style="font-size:.74rem">' + esc(f.title || '') + (lastOpened.pages_read ? ' · صفحة ' + lastOpened.pages_read : '') + '</div></div></button>';
+    }
+
+    html += '<div class="section-title" style="margin-top:16px"><h2>كل مادة</h2></div><div class="stack">';
+    (st.subjects || []).filter(s => !s.is_hidden).forEach(s => {
+      const list = C().filesOfSubject(s.id);
+      if (!list.length) return;
+      const sg = C().stats(list);
+      html += '<div class="card" style="padding:12px">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+        '<b style="font-size:.86rem">' + esc((s.emoji || '📘') + ' ' + s.title) + '</b>' +
+        '<span class="muted" style="font-size:.76rem">' + sg.done + '/' + sg.total + '</span></div>' +
+        bar(sg.pct) + '</div>';
+    });
+    html += '</div>';
+    html += '<p class="muted" style="font-size:.72rem;text-align:center;margin-top:14px">الأرقام دي من اللي سجلته بنفسك: علامة «خلصت» وسجل المذاكرة والاختبارات.</p>';
+    app.innerHTML = SP.views.topbar('تقدمي', '#/') + '<div class="pad">' + html + '</div>' + SP.views.nav('home');
+  }
+
+  function newsPage() {
+    const st = C().state;
+    const anns = st.announcements || [];
+    let html = anns.length
+      ? anns.map(a => '<div class="card" style="padding:14px;margin-bottom:10px">' +
+          '<div class="muted" style="font-size:.72rem;margin-bottom:4px">📢 ' + new Date(a.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }) + '</div>' +
+          '<div style="white-space:pre-wrap;line-height:1.85">' + esc(a.body) + '</div></div>').join('')
+      : '<div class="empty card"><div class="big">📢</div><h3>مفيش إعلانات دلوقتي</h3><p>أي إعلان من الكلية هيظهر هنا.</p></div>';
+    document.getElementById('app').innerHTML = SP.views.topbar('إعلانات الكلية', '#/') + '<div class="pad">' + html + '</div>' + SP.views.nav('home');
+  }
+
+  async function schedulePage() {
+    const app = document.getElementById('app');
+    app.innerHTML = SP.views.topbar('الجدول', '#/') + '<div class="pad"><div class="skel" style="height:140px"></div></div>' + SP.views.nav('study');
+    const st = C().state;
+    let tt = [];
+    try { const r = await C().sb.from('sp_timetable').select('id,weekday,subject_id,note').order('weekday'); tt = r.data || []; } catch (e) {}
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const exams = (st.exams || []).filter(x => x.exam_date && new Date(x.exam_date) >= today).sort((a, b) => new Date(a.exam_date) - new Date(b.exam_date));
+    let html = '<div class="section-title"><h2>الامتحانات الجاية</h2></div>';
+    html += exams.length ? '<div class="stack">' + exams.map(x => {
+      const d = Math.round((new Date(x.exam_date) - today) / 864e5);
+      const sub = C().subjectOf(x.subject_id);
+      return '<div class="card" style="padding:12px;display:flex;gap:10px;align-items:center">' +
+        '<div style="width:44px;text-align:center"><div style="font-weight:800">' + new Date(x.exam_date).getDate() + '</div><div class="muted" style="font-size:.66rem">' + new Date(x.exam_date).toLocaleDateString('ar-EG', { month: 'short' }) + '</div></div>' +
+        '<div style="flex:1"><b style="font-size:.86rem">' + esc(x.title || 'امتحان') + '</b>' +
+        '<div class="muted" style="font-size:.74rem">' + esc(sub ? sub.title : '') + ' · ' + (d === 0 ? 'النهارده' : d === 1 ? 'بكرة' : 'بعد ' + d + ' يوم') + '</div></div></div>';
+    }).join('') + '</div>' : '<div class="empty card"><p>مفيش امتحانات مسجلة.</p></div>';
+    html += '<div class="section-title" style="margin-top:16px"><h2>جدول الأسبوع</h2></div>';
+    const dow = (today.getDay() + 1) % 7;
+    html += '<div class="stack">' + DAYS.map((d, i) => {
+      const items = tt.filter(x => Number(x.weekday) === i);
+      if (!items.length) return '';
+      return '<div class="card" style="padding:12px;' + (i === dow ? 'border-color:var(--green-3)' : '') + '">' +
+        '<b style="font-size:.84rem">' + d + (i === dow ? ' · النهارده' : '') + '</b>' +
+        items.map(x => { const s = C().subjectOf(x.subject_id); return '<div class="muted" style="font-size:.8rem;margin-top:4px">• ' + esc((s ? s.title : 'مادة') + (x.note ? ' — ' + x.note : '')) + '</div>'; }).join('') + '</div>';
+    }).join('') + '</div>';
+    if (!tt.length) html += '<div class="empty card"><p>مفيش حصص مسجلة في الجدول. ضيفها من «دراستي».</p></div>';
+    app.innerHTML = SP.views.topbar('الجدول', '#/') + '<div class="pad">' + html + '</div>' + SP.views.nav('study');
+  }
+
+  return { progressPage: progressPage, newsPage: newsPage, schedulePage: schedulePage };
+})();
+
 SP.admin = (function () {
   const C = () => SP.core;
   const esc = s => C().esc(s);
@@ -2796,6 +3176,9 @@ window.SP = window.SP || {};
       return;
     }
     if (r.name === 'settings') { app().innerHTML = V.settings(); window.scrollTo(0, 0); return; }
+    if (r.name === 'progress') { SP.more.progressPage(); window.scrollTo(0, 0); return; }
+    if (r.name === 'news') { SP.more.newsPage(); window.scrollTo(0, 0); return; }
+    if (r.name === 'schedule') { SP.more.schedulePage(); window.scrollTo(0, 0); return; }
     app().innerHTML = V.home(); window.scrollTo(0, 0);
   }
 
