@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+<!-- build: accounts-2026-12-19a -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -435,6 +436,18 @@ SP.core = (function () {
     return document.getElementById('sheet-inner');
   }
   function closeSheet() { const w = document.getElementById('sheet'); w.hidden = true; w.innerHTML = ''; }
+  function confirmAsk(msg, okText, cancelText) {
+    return new Promise(resolve => {
+      const sh = sheet('<h2>تأكيد</h2><p class="sub" style="white-space:pre-wrap">' + esc(msg) + '</p>' +
+        '<div class="row" style="margin-top:14px"><button class="btn btn-danger" id="cf-yes">' + esc(okText || 'حذف') + '</button>' +
+        '<button class="btn btn-soft" id="cf-no">' + esc(cancelText || 'إلغاء') + '</button></div>');
+      let done = false;
+      const fin = v => { if (done) return; done = true; closeSheet(); resolve(v); };
+      sh.querySelector('#cf-yes').addEventListener('click', () => fin(true));
+      sh.querySelector('#cf-no').addEventListener('click', () => fin(false));
+      document.getElementById('sheet').onclick = e => { if (e.target.id === 'sheet') fin(false); };
+    });
+  }
 
   function settings() {
     const d = CFG.defaults || {};
@@ -504,14 +517,28 @@ SP.core = (function () {
   }
 
   /* ---------- auth ---------- */
-  async function signIn(email, password) {
+  const USER_DOMAIN = '@students.messi-study.local';
+  const cleanUser = u => String(u || '').trim().toLowerCase().replace(/\s+/g, '');
+  const usernameToEmail = u => cleanUser(u) + USER_DOMAIN;
+  const emailToUsername = e => { const s = String(e || ''); return s.endsWith(USER_DOMAIN) ? s.slice(0, -USER_DOMAIN.length) : s.split('@')[0]; };
+  function checkUsername(u) {
+    const v = cleanUser(u);
+    if (v.length < 3) return 'اسم المستخدم لازم ٣ حروف على الأقل';
+    if (v.length > 24) return 'اسم المستخدم أطول من ٢٤ حرف';
+    if (!/^[\u0621-\u064Aa-z0-9._-]+$/.test(v)) return 'اسم المستخدم بحروف عربي/إنجليزي وأرقام و . _ - بس';
+    return '';
+  }
+  async function signIn(user, password) {
+    const email = /@/.test(String(user)) ? String(user).trim() : usernameToEmail(user);
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (error) throw error;
     state.session = data.session;
     return data.session;
   }
-  async function signUp(email, password) {
-    const { data, error } = await sb.auth.signUp({ email, password });
+  async function signUp(user, password) {
+    const err = checkUsername(user);
+    if (err) throw new Error(err);
+    const { data, error } = await sb.auth.signUp({ email: usernameToEmail(user), password, options: { data: { username: cleanUser(user) } } });
     if (error) throw error;
     if (!data.session) throw new Error('تم إنشاء الحساب، بس محتاج تأكيد الإيميل. جرب تسجيل الدخول.');
     state.session = data.session;
@@ -744,12 +771,19 @@ SP.core = (function () {
     if (!r.ok) throw new Error('مش قادر أقرا الملف من التخزين');
     return await r.blob();
   }
-  async function reextractFile(f) {
+  async function reextractFile(f, force) {
+    const cur0 = await sb.from('sp_files').select('text_content,pages').eq('id', f.id).single();
+    const oldText = (cur0.data && cur0.data.text_content) || '';
+    const oldPages = (cur0.data && cur0.data.pages) || [];
+    const isOcr = !!(oldPages[0] && oldPages[0].ocr);
+    if (isOcr && !force) return { skipped: true, id: f.id, title: f.title, reason: 'نصه مستخرج بالـOCR — مش هيتكتب فوقه' };
+    if (!force && oldText.length > 800 && textQuality(oldText).ok) return { skipped: true, id: f.id, title: f.title, reason: 'نصه سليم بالفعل' };
     const blob = await fetchStoredBlob(f);
     const r = await pdfText(blob, null);
     const text = fixArabicSpacing(r.pages.map(p => p.text).join('\n\n'));
     const pages = r.pages.map(p => ({ p: p.p, text: fixArabicSpacing(p.text) }));
     const tq = textQuality(text);
+    if (!tq.ok && oldText.length > 400 && textQuality(oldText).ok) return { skipped: true, id: f.id, title: f.title, reason: 'الاستخراج الجديد أسوأ من النص الموجود' };
     const an = text && text.length > 120 && tq.ok ? SP.text.summarize(text, 7, 900) : { summary: '', keyPoints: [] };
     const qs = text && text.length > 200 && tq.ok ? SP.text.makeQuestions(text, 8) : [];
     const up = await sb.from('sp_files').update({
@@ -832,7 +866,7 @@ SP.core = (function () {
   }
 
   return {
-    sb, state, esc, toast, sheet, closeSheet, settings, fmtSize, kindLabel, kindIcon,
+    sb, state, esc, toast, sheet, closeSheet, confirmAsk, usernameToEmail, emailToUsername, checkUsername, cleanUser, settings, fmtSize, kindLabel, kindIcon,
     signIn, signUp, signOut, arErr, load, filesOfSubject, sectionsOfSubject, filesOfSection,
     progressOf, subjectOf, fileOf, stats, addSubject, addSection, deleteFile, deleteSubject,
     deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote,
@@ -1397,7 +1431,7 @@ SP.reader = (function () {
         (mine0 ? '<button class="btn btn-danger btn-block" data-act="del-file">حذف الملف</button>' : '<p class="muted" style="font-size:.8rem;margin:0">الملف ده مش بتاعك، فمش مسموح تحذفه.</p>') +
         '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
       sh.querySelector('[data-act="del-file"]').addEventListener('click', async () => {
-        if (!confirm('هيتحذف الملف نهائي. متأكد؟')) return;
+        if (!(await C().confirmAsk('هيتحذف الملف نهائي. متأكد؟'))) return;
         const f = C().fileOf(cur.id);
         try { await C().deleteFile(cur.id); C().closeSheet(); C().toast('اتحذف'); C().go('#/s/' + (f ? f.subject_id : '')); }
         catch (err) { C().toast(err.message, 1); }
@@ -1965,9 +1999,10 @@ SP.admin = (function () {
     html += '<div class="card" style="padding:8px;overflow:auto"><table style="width:100%;font-size:.78rem;border-collapse:collapse">' +
       '<tr style="text-align:right;color:var(--ink-2)"><th>الإيميل</th><th>سجّل</th><th>آخر دخول</th><th>رفع</th><th>حذف</th></tr>' +
       students.map(s => '<tr style="border-top:1px solid var(--line);cursor:pointer" data-adm="student" data-id="' + s.user_id + '">' +
-        '<td style="padding:6px 2px;direction:ltr;text-align:right">' + esc(s.email || '—') + (s.is_admin ? ' 👑' : '') + '</td>' +
+        '<td style="padding:6px 2px;direction:ltr;text-align:right">' + esc(C().emailToUsername(s.email) || '—') + (s.is_admin ? ' 👑' : '') + '</td>' +
         '<td>' + fmt(s.joined) + '</td><td>' + fmt(s.last_seen) + '</td><td>' + (s.uploads || 0) + '</td>' +
-        '<td>' + (s.is_admin ? '' : '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-student" data-id="' + s.user_id + '" data-email="' + esc(s.email || '') + '">×</button>') + '</td></tr>').join('') +
+        '<td>' + (s.is_admin ? '' : '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-student" data-id="' + s.user_id + '" data-email="' + esc(s.email || '') + '">×</button>') +
+          '<button class="btn-ghost" style="font-size:.7rem;color:var(--green-2)" data-adm="pw-student" data-id="' + s.user_id + '" data-name="' + esc(C().emailToUsername(s.email) || '') + '">كلمة سر</button></td></tr>').join('') +
       '</table></div>';
 
     const emailOf = {};
@@ -2147,7 +2182,7 @@ SP.admin = (function () {
   }
 
   async function deleteShare(id) {
-    if (!confirm('المشاركة دي هتتشال من عند كل الطلبة. متأكد؟')) return;
+    if (!(await C().confirmAsk('المشاركة دي هتتشال من عند كل الطلبة. متأكد؟'))) return;
     const r = await C().sb.from('sp_shares').delete().eq('id', id);
     if (r.error) return C().toast(C().arErr(r.error), 1);
     C().toast('اتحذفت'); loadShares();
@@ -2187,7 +2222,7 @@ SP.admin = (function () {
   }
 
   async function deleteContent(kind, id, owner) {
-    if (!confirm('هيتحذف نهائي. متأكد؟')) return;
+    if (!(await C().confirmAsk('هيتحذف نهائي. متأكد؟'))) return;
     try {
       if (kind === 'progress') {
         const r = await C().sb.from('sp_progress').delete().eq('file_id', id).eq('user_id', owner);
@@ -2209,7 +2244,7 @@ SP.admin = (function () {
 
   async function deleteStudent(uid, email) {
     if (uid === C().state.ownerId) return C().toast('مش مسموح: ده حساب صاحب الموقع', 1);
-    if (!confirm('حساب ' + (email || '') + ' هيتحذف بكل ملفاته وبياناته من الموقع. متأكد؟')) return;
+    if (!(await C().confirmAsk('حساب ' + (email || '') + ' هيتحذف بكل ملفاته وبياناته من الموقع. متأكد؟'))) return;
     try {
       const f = await C().sb.rpc('sp_admin_student_files', { p_user: uid });
       const paths = ((f && f.data) || []).map(x => x.storage_path).filter(Boolean);
@@ -2318,7 +2353,7 @@ SP.admin = (function () {
         catch (err) { C().toast(C().arErr(err), 1); }
       }
       if (b.dataset.act === 'del-sec') {
-        if (!confirm('هيتحذف القسم؟')) return;
+        if (!(await C().confirmAsk('هيتحذف القسم؟'))) return;
         const r = await C().sb.from('sp_sections').delete().eq('id', b.dataset.id);
         if (r.error) return C().toast(C().arErr(r.error), 1);
         C().state.sections = C().state.sections.filter(x => x.id !== b.dataset.id);
@@ -2347,7 +2382,7 @@ SP.admin = (function () {
 
   async function removeAdmin(uid) {
     if (uid === C().state.ownerId) return C().toast('مش مسموح تشيل صلاحية صاحب الموقع', 1);
-    if (!confirm('هيتشال من المشرفين. متأكد؟')) return;
+    if (!(await C().confirmAsk('هيتشال من المشرفين. متأكد؟'))) return;
     const r = await C().sb.rpc('sp_admin_remove_admin', { p_user: uid });
     if (r.error) return C().toast(String((r.error && r.error.message) || 'مش مسموح'), 1);
     C().toast('اتشال'); render();
@@ -2358,14 +2393,15 @@ SP.admin = (function () {
     if (box) box.textContent = 'بدأت…';
     try {
       const res = await C().reextractAll((i, n, t) => { if (box) box.textContent = 'ملف ' + i + ' من ' + n + ' — ' + (t || ''); });
-      const ok = res.filter(r => r.ok), bad = res.filter(r => !r.ok);
+      const ok = res.filter(r => r.ok), bad = res.filter(r => !r.ok), sk = res.filter(r => r.skipped);
+      if (box && sk.length) box.innerHTML = 'اتخطى ' + sk.length + ' ملف: ' + sk.map(x => C().esc(x.title + ' (' + x.reason + ')')).join(' · ') + '<br>';
       if (box) box.innerHTML = 'خلصت: ' + ok.length + ' ملف اتصلّح' + (bad.length ? ' · ' + bad.length + ' فشل: ' + bad.map(b => C().esc(b.title + ' (' + b.error + ')')).join(', ') : '') +
         (ok.length ? '<div style="margin-top:6px">مثال: ' + C().esc((ok[0].head || '').slice(0, 80)) + '</div>' : '');
       C().toast('خلصت إعادة الاستخراج');
     } catch (err) { if (box) box.textContent = 'فشل: ' + String((err && err.message) || err); }
   }
 
-  function handleClick(e) {
+  async function handleClick(e) {
     const b = e.target.closest('[data-adm]');
     if (!b) return false;
     const act = b.dataset.adm, id = b.dataset.id;
@@ -2391,20 +2427,37 @@ SP.admin = (function () {
     if (act === 'subj-sec') { sectionsSheet(id); return true; }
     if (act === 'add-admin') { addAdmin(window.__admStudents || []); return true; }
     if (act === 'del-admin') { removeAdmin(id); return true; }
+    if (act === 'pw-student') { resetStudentPassword(id, b.dataset.name || ''); return true; }
     if (act === 'up-hero') { uploadBranding('hero_image'); return true; }
     if (act === 'up-avatar') { uploadBranding('avatar_image'); return true; }
     if (act === 'add-file') { addSharedFile(id); return true; }
     if (act === 'del-subject') {
-      if (!confirm('حذف المادة المشتركة وكل ملفاتها من عند كل الطلبة؟')) return true;
+      if (!(await C().confirmAsk('حذف المادة المشتركة وكل ملفاتها من عند كل الطلبة؟'))) return true;
       C().deleteSubject(id).then(() => render()).catch(err => C().toast(err.message, 1));
       return true;
     }
     if (act === 'del-file') {
-      if (!confirm('حذف الملف المشترك؟')) return true;
+      if (!(await C().confirmAsk('حذف الملف المشترك؟'))) return true;
       C().deleteFile(id).then(() => render()).catch(err => C().toast(err.message, 1));
       return true;
     }
     return false;
+  }
+
+  function resetStudentPassword(uid, name) {
+    const sh = C().sheet('<h2>كلمة سر جديدة</h2><p class="sub">للطالب: <b>' + esc(name || '') + '</b></p>' +
+      '<div class="field"><label>كلمة السر الجديدة</label><input id="pw-new" type="text" minlength="6" placeholder="٦ حروف على الأقل" dir="ltr" style="width:100%"></div>' +
+      '<div class="hint">اكتبها وابعتها للطالب بنفسك. مفيش إيميل في المنصة، فده الطريق الوحيد لاستعادة كلمة السر.</div>' +
+      '<div class="row" style="margin-top:12px"><button class="btn btn-primary" id="pw-save">تعيين</button>' +
+      '<button class="btn btn-soft" data-act="close-sheet">إلغاء</button></div>');
+    sh.querySelector('#pw-save').addEventListener('click', async () => {
+      const pw = (sh.querySelector('#pw-new').value || '').trim();
+      if (pw.length < 6) return C().toast('كلمة السر لازم ٦ حروف على الأقل', 1);
+      const btn = sh.querySelector('#pw-save'); btn.disabled = true; btn.textContent = 'لحظة…';
+      const r = await C().sb.rpc('sp_admin_set_password', { p_user: uid, p_password: pw });
+      if (r.error) { btn.disabled = false; btn.textContent = 'تعيين'; return C().toast(C().arErr(r.error), 1); }
+      C().closeSheet(); C().toast('اتعينت كلمة سر جديدة');
+    });
   }
 
   function addAnnouncement() {
@@ -2507,8 +2560,10 @@ window.SP = window.SP || {};
       '<h1>' + esc(s.site_title || 'ملازم هندسة زراعية') + '</h1>' +
       '<p class="lead">' + esc(s.college_line || '') + '</p>' +
       '<form id="auth-form">' +
-      '<div class="field"><label>الإيميل</label><input type="email" name="email" required autocomplete="email" placeholder="name@example.com" dir="ltr"></div>' +
+      '<div class="field"><label>' + (isLogin ? 'اسم المستخدم' : 'اختار اسم مستخدم') + '</label>' +
+      '<input type="text" name="username" required autocomplete="username" placeholder="مثال: ahmed_3li" dir="ltr" autocapitalize="none" spellcheck="false"></div>' +
       '<div class="field"><label>كلمة السر</label><input type="password" name="password" required minlength="6" autocomplete="' + (isLogin ? 'current-password' : 'new-password') + '" dir="ltr"></div>' +
+      (isLogin ? '' : '<div class="hint">مش محتاج إيميل ولا رقم موبايل — اسم المستخدم وكلمة السر بس. اكتب اسم تعرفه، وهيبقى هو اللي بتدخل بيه.</div>') +
       '<button class="btn btn-primary btn-block" type="submit" id="auth-btn">' + (isLogin ? 'دخول' : 'إنشاء حساب') + '</button>' +
       '</form>' +
       '<div class="switch">' + (isLogin ? 'معندكش حساب؟ <button data-auth="signup">سجّل حساب جديد</button>'
@@ -2517,10 +2572,10 @@ window.SP = window.SP || {};
     document.getElementById('auth-form').addEventListener('submit', async e => {
       e.preventDefault();
       const btn = document.getElementById('auth-btn');
-      const email = e.target.email.value.trim(), password = e.target.password.value;
+      const uname = e.target.username.value.trim(), password = e.target.password.value;
       btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
       try {
-        if (isLogin) await C.signIn(email, password); else await C.signUp(email, password);
+        if (isLogin) await C.signIn(uname, password); else await C.signUp(uname, password);
         await start();
       } catch (err) {
         C.toast(C.arErr(err), 1);
@@ -2728,7 +2783,7 @@ window.SP = window.SP || {};
       ((C().subjectOf(subjectId) || {}).user_id === (C().state.session && C().state.session.user.id) ? '<button class="btn btn-danger btn-block" data-act="menu-delete" data-id="' + subjectId + '">حذف المادة وكل ملفاتها</button>' : '<p class="muted" style="font-size:.8rem;margin:0">المادة دي مش بتاعتك، فمش مسموح تحذفها.</p>') +
       '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
     s.querySelector('[data-act="menu-delete"]').addEventListener('click', async () => {
-      if (!confirm('هتتحذف المادة وكل ملفاتها. متأكد؟')) return;
+      if (!(await C().confirmAsk('هتتحذف المادة وكل ملفاتها. متأكد؟'))) return;
       try { await C.deleteSubject(subjectId); C.closeSheet(); C.toast('اتحذفت المادة'); C.go('#/'); }
       catch (e) { C.toast(e.message, 1); }
     });
