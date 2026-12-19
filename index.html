@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20b -->
+<!-- build: feat-2026-12-20c -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -355,7 +355,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20b',
+  BUILD: '2026-12-20c',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -685,7 +685,7 @@ SP.core = (function () {
     const [subs, secs, files, prog, set, exams, anns, shares, site] = await Promise.all([
       sb.from('sp_subjects').select('id,title,subtitle,emoji,accent,position,created_at,is_shared,is_hidden').order('position', { ascending: true }).order('created_at', { ascending: true }),
       sb.from('sp_sections').select('id,subject_id,title,position,created_at,is_shared').order('position', { ascending: true }).order('created_at', { ascending: true }),
-      sb.from('sp_files').select('id,subject_id,section_id,title,kind,page_count,summary,key_points,questions,size_bytes,position,created_at,storage_path,mime,is_shared').order('position', { ascending: true }).order('created_at', { ascending: true }),
+      sb.from('sp_files').select('id,subject_id,section_id,title,kind,page_count,summary,key_points,questions,size_bytes,position,created_at,storage_path,mime,is_shared,enh_path,enh_state').order('position', { ascending: true }).order('created_at', { ascending: true }),
       sb.from('sp_progress').select('file_id,status,pages_read,quiz_score,quiz_total,last_opened'),
       sb.from('sp_settings').select('user_id,site_title,uni_name,hero_title,college_line,owner_name,hero_note,hero_image,avatar_image,whatsapp_number,footer_text,accent,theme').order('created_at', { ascending: true }).limit(1).maybeSingle(),
       sb.from('sp_exams').select('id,title,exam_date,subject_id').order('exam_date', { ascending: true }).limit(50),
@@ -967,7 +967,7 @@ SP.core = (function () {
     if (error) throw error; return data.signedUrl;
   }
   async function getFileFull(id) {
-    const { data, error } = await sb.from('sp_files').select('id,title,kind,text_content,pages,storage_path,mime,summary,key_points,questions').eq('id', id).single();
+    const { data, error } = await sb.from('sp_files').select('id,title,kind,text_content,pages,storage_path,mime,summary,key_points,questions,enh_path,enh_state').eq('id', id).single();
     if (error) throw error; return data;
   }
   async function search(q) {
@@ -1510,6 +1510,7 @@ SP.reader = (function () {
         if (off && off.blob && Number(off.pages) === (d.pages || []).length) {
           try { url = URL.createObjectURL(off.blob); } catch (e) { url = null; }
         }
+        if (!url && d.enh_path) { try { url = await C().signedUrl(d.enh_path, 3600); } catch (e) { url = null; } }
         if (!url) url = await C().signedUrl(d.storage_path, 3600);
         cur.url = url;
         cur.doc = await pdfjsLib.getDocument({ url }).promise;
@@ -2504,6 +2505,105 @@ SP.more = (function () {
   return { progressPage: progressPage, newsPage: newsPage, schedulePage: schedulePage };
 })();
 
+/* ===== enh.js: نسخة محسّنة محفوظة من الـPDF ===== */
+SP.enh = (function () {
+  const C = () => SP.core;
+
+  function enhance(canvas) {
+    try {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      if (!w || !h || w * h > 26e6) return;
+      const img = ctx.getImageData(0, 0, w, h), d = img.data;
+      const hist = new Uint32Array(256);
+      for (let i = 0; i < d.length; i += 4) hist[(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0]++;
+      const total = d.length / 4, cut = total * 0.02;
+      let lo = 0, hi = 255, acc = 0;
+      for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= cut) { lo = v; break; } }
+      acc = 0;
+      for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= cut) { hi = v; break; } }
+      if (hi - lo < 30) { lo = 0; hi = 255; }
+      const k = 255 / Math.max(1, hi - lo), gamma = 1.04, lut = new Uint8Array(256);
+      for (let v = 0; v < 256; v++) {
+        let x = Math.max(0, Math.min(255, (v - lo) * k)) / 255;
+        lut[v] = Math.max(0, Math.min(255, Math.pow(x, 1 / gamma) * 255 | 0));
+      }
+      for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+      ctx.putImageData(img, 0, 0);
+    } catch (e) {}
+  }
+
+  function b64bytes(b64) {
+    const bin = atob(b64), out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function buildPdf(imgs) {
+    const enc = new TextEncoder(), parts = [], off = {};
+    let len = 0;
+    const put = x => { const b = (typeof x === 'string') ? enc.encode(x) : x; parts.push(b); len += b.length; };
+    const putObj = (n, head, stream) => {
+      off[n] = len;
+      put(n + ' 0 obj\n' + head + '\n');
+      if (stream) { put('stream\n'); put(stream); put('\nendstream\n'); }
+      put('endobj\n');
+    };
+    put('%PDF-1.4\n');
+    const n = imgs.length;
+    const kids = imgs.map((x, i) => (3 + i * 3) + ' 0 R').join(' ');
+    putObj(1, '<</Type/Catalog/Pages 2 0 R>>');
+    putObj(2, '<</Type/Pages/Count ' + n + '/Kids[' + kids + ']>>');
+    imgs.forEach((im, i) => {
+      const pg = 3 + i * 3, ct = 4 + i * 3, imo = 5 + i * 3;
+      const w = im.w, h = im.h;
+      putObj(pg, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 ' + w + ' ' + h + ']/Resources<</XObject<</Im0 ' + imo + ' 0 R>>/ProcSet[/PDF/ImageC]>>/Contents ' + ct + ' 0 R>>');
+      const content = 'q\n' + w + ' 0 0 ' + h + ' 0 0 cm\n/Im0 Do\nQ';
+      putObj(ct, '<</Length ' + content.length + '>>', enc.encode(content));
+      const jpg = b64bytes(im.data.split(',')[1]);
+      putObj(imo, '<</Type/XObject/Subtype/Image/Width ' + w + '/Height ' + h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + jpg.length + '>>', jpg);
+    });
+    const count = 2 + n * 3;
+    const xref = len;
+    put('xref\n0 ' + (count + 1) + '\n0000000000 65535 f \n');
+    for (let i = 1; i <= count; i++) {
+      const o = String(off[i] || 0).padStart(10, '0');
+      put(o + ' 00000 n \n');
+    }
+    put('trailer\n<</Size ' + (count + 1) + '/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF\n');
+    return new Blob(parts, { type: 'application/pdf' });
+  }
+
+  async function save(fileId, onProgress) {
+    const d = await C().getFileFull(fileId);
+    if (!d || !d.storage_path) throw new Error('الملف مش فيه PDF');
+    const url = await C().signedUrl(d.storage_path, 3600);
+    const doc = await pdfjsLib.getDocument({ url: url }).promise;
+    const imgs = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const vp = page.getViewport({ scale: 1.35 });
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+      await page.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+      enhance(cv);
+      imgs.push({ data: cv.toDataURL('image/jpeg', 0.78), w: cv.width, h: cv.height });
+      if (onProgress) onProgress(p, doc.numPages);
+      await new Promise(r => setTimeout(r, 8));
+    }
+    const blob = buildPdf(imgs);
+    const path = 'shared/enh/' + fileId + '.pdf';
+    try { await C().sb.storage.from('study').remove([path]); } catch (e) {}
+    const up = await C().sb.storage.from('study').upload(path, blob, { contentType: 'application/pdf', upsert: true });
+    if (up.error) throw up.error;
+    const { error } = await C().sb.from('sp_files').update({ enh_path: path, enh_state: 'done' }).eq('id', fileId);
+    if (error) throw error;
+    return path;
+  }
+
+  return { save: save, enhance: enhance, buildPdf: buildPdf };
+})();
+
 SP.admin = (function () {
   const C = () => SP.core;
   const esc = s => C().esc(s);
@@ -2610,12 +2710,21 @@ SP.admin = (function () {
     html += sharedFiles.length ? '<div class="stack">' + sharedFiles.map(f =>
       '<div class="file-row" style="cursor:default"><div class="file-ico">' + C().kindIcon(f.kind) + '</div>' +
       '<div class="file-main"><b>' + esc(f.title) + '</b><small>' + esc((C().subjectOf(f.subject_id) || {}).title || '') + '</small></div>' +
+      '<button class="btn-ghost" style="font-size:.72rem;color:var(--green-2)" data-adm="enh-file" data-id="' + f.id + '">' + (f.enh_path ? '✓ محسّن' : '✨ تحسين') + '</button>' +
       '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-file" data-id="' + f.id + '">حذف</button></div>').join('') + '</div>'
       : '<div class="empty card"><p>مفيش ملفات مشتركة.</p></div>';
 
     html += '<div class="section-title"><h2>أدوات</h2></div>' +
       '<div class="card" style="padding:12px"><button class="btn btn-soft btn-block" data-adm="reextract">إعادة استخراج نصوص ملفات PDF</button>' +
-      '<div class="hint" id="re-progress">بيصلّح النص العربي للملفات القديمة ويعيد بناء الملخص والأسئلة.</div></div>';
+      '<div class="hint" id="re-progress">بيصلّح النص العربي للملفات القديمة ويعيد بناء الملخص والأسئلة.</div></div>' +
+      '<div class="card" style="padding:12px;margin-top:10px">' +
+      '<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px">' +
+      '<div style="flex:1"><b style="font-size:.84rem">تحسين وضوح الملفات</b>' +
+      '<div class="muted" style="font-size:.7rem">نسخة أوضح من كل صفحة (تباين + إضاءة) تتخزن جانب الأصل، والأصل بيفضل زي ما هو.</div></div>' +
+      '<button class="btn ' + (C().settings().auto_enhance === false || C().settings().auto_enhance === 'false' || C().settings().auto_enhance === 0 ? 'btn-soft' : 'btn-primary') + '" style="font-size:.74rem;padding:6px 10px" data-adm="enh-auto">' +
+      (C().settings().auto_enhance === false || C().settings().auto_enhance === 'false' || C().settings().auto_enhance === 0 ? 'تلقائي مقفول' : 'تلقائي شغّال') + '</button></div>' +
+      '<button class="btn btn-soft btn-block" data-adm="enh-all">✨ اعمل نسخة محسّنة لكل الملفات</button>' +
+      '<div class="hint" id="enh-progress">بيشتغل في الخلفية ملف ورا ملف، سيب الصفحة مفتوحة.</div></div>';
 
     html += '<p class="muted" style="font-size:.72rem;margin-top:16px">كل اللي فوق ظاهر للمشرف بس، والطلبة مش شايفينه. تحذف أي حاجة من هنا بتتشال من عند الطالب فورًا.</p>';
     document.getElementById('app').innerHTML = shell(html);
@@ -2690,6 +2799,45 @@ SP.admin = (function () {
     ['files', 'ملفات الطلبة'], ['sections', 'الأقسام'], ['exams', 'الامتحانات'], ['log', 'سجل المذاكرة'],
     ['attendance', 'الحضور'], ['cards', 'بطاقات المراجعة'], ['timetable', 'جدول الأسبوع'], ['progress', 'تقدّم الملفات']
   ];
+  /* ---------- تحسين وضوح الملفات ---------- */
+  function enhMsg(t) { const el = document.getElementById('enh-progress'); if (el) el.textContent = t; }
+  async function enhOne(id) {
+    const f = C().fileOf(id) || {};
+    if (f.kind !== 'pdf' || !f.storage_path) return C().toast('التحسين بيتعمل للـPDF بس', 1);
+    enhMsg('بيتحسّن: ' + (f.title || '') + '…');
+    try {
+      await SP.enh.save(id, function (p, n) { enhMsg('بيتحسّن: ' + (f.title || '') + ' — صفحة ' + p + ' من ' + n); });
+      C().toast('النسخة المحسّنة جاهزة ✅');
+      await C().load(); render();
+    } catch (e) { C().toast('فشل التحسين: ' + (e.message || e), 1); enhMsg('فشل: ' + (e.message || e)); }
+  }
+  async function enhAll() {
+    const list = (C().state.files || []).filter(function (f) { return f.kind === 'pdf' && f.storage_path && !f.enh_path; });
+    if (!list.length) return C().toast('كل الملفات ليها نسخة محسّنة');
+    if (!(await C().confirmAsk('هيتعمل نسخة محسّنة لـ' + list.length + ' ملف. العملية ممكن تاخد دقايق، سيب الصفحة مفتوحة.', 'ابدأ'))) return;
+    let ok = 0, bad = 0;
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      enhMsg('بيتحسّن ' + (i + 1) + ' من ' + list.length + ' — ' + (f.title || ''));
+      try {
+        await SP.enh.save(f.id, function (p, n) { enhMsg('بيتحسّن ' + (i + 1) + '/' + list.length + ' — صفحة ' + p + ' من ' + n); });
+        ok++;
+      } catch (e) { bad++; }
+    }
+    enhMsg('خلص: ' + ok + ' ملف اتحسّن' + (bad ? ' و' + bad + ' فشل' : ''));
+    C().toast('خلص التحسين: ' + ok + ' ملف');
+    await C().load(); render();
+  }
+  async function toggleAutoEnh() {
+    const v = C().settings().auto_enhance;
+    const on = !(v === false || v === 'false' || v === 0);
+    try {
+      await C().saveSite({ auto_enhance: !on });
+      C().toast(!on ? 'التحسين التلقائي اشتغل' : 'التحسين التلقائي اتقفل');
+      render();
+    } catch (e) { C().toast(C().arErr(e), 1); }
+  }
+
   const TABLES = { files: 'sp_files', sections: 'sp_sections', exams: 'sp_exams', log: 'sp_study_log', attendance: 'sp_attendance', cards: 'sp_cards', timetable: 'sp_timetable' };
 
   function switchBtn(key, on) {
@@ -2983,6 +3131,9 @@ SP.admin = (function () {
       return true;
     }
     if (act === 'reextract') { reextract(); return true; }
+    if (act === 'enh-file') { enhOne(id); return true; }
+    if (act === 'enh-all') { enhAll(); return true; }
+    if (act === 'enh-auto') { toggleAutoEnh(); return true; }
     if (act === 'save-site') { saveSiteFromForm(); return true; }
     if (act === 'subj-up') { moveSubject(id, -1); return true; }
     if (act === 'subj-down') { moveSubject(id, 1); return true; }
