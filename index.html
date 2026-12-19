@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: qa-2026-12-19b -->
+<!-- build: qa-2026-12-19c -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -2522,9 +2522,9 @@ SP.admin = (function () {
     try {
       const res = await C().reextractAll((i, n, t) => { if (box) box.textContent = 'ملف ' + i + ' من ' + n + ' — ' + (t || ''); });
       const ok = res.filter(r => r.ok), bad = res.filter(r => !r.ok), sk = res.filter(r => r.skipped);
-      if (box && sk.length) box.innerHTML = 'اتخطى ' + sk.length + ' ملف: ' + sk.map(x => C().esc(x.title + ' (' + x.reason + ')')).join(' · ') + '<br>';
       if (box) box.innerHTML = 'خلصت: ' + ok.length + ' ملف اتصلّح' + (bad.length ? ' · ' + bad.length + ' فشل: ' + bad.map(b => C().esc(b.title + ' (' + b.error + ')')).join(', ') : '') +
-        (ok.length ? '<div style="margin-top:6px">مثال: ' + C().esc((ok[0].head || '').slice(0, 80)) + '</div>' : '');
+        (ok.length ? '<div style="margin-top:6px">مثال: ' + C().esc((ok[0].head || '').slice(0, 80)) + '</div>' : '') +
+        (sk.length ? '<div style="margin-top:6px" class="muted">اتخطى ' + sk.length + ' ملف: ' + sk.map(x => C().esc(x.title + ' (' + x.reason + ')')).join(' · ') + '</div>' : '');
       C().toast('خلصت إعادة الاستخراج');
     } catch (err) { if (box) box.textContent = 'فشل: ' + String((err && err.message) || err); }
   }
