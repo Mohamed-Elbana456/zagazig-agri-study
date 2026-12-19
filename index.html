@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: qa-2026-12-19a -->
+<!-- build: qa-2026-12-19b -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -1557,7 +1557,8 @@ SP.reader = (function () {
       const sh = C().sheet('<h2>خيارات الملف</h2><div class="stack" style="margin-top:10px">' +
         (mine0 ? '<button class="btn btn-danger btn-block" data-act="del-file">حذف الملف</button>' : '<p class="muted" style="font-size:.8rem;margin:0">الملف ده مش بتاعك، فمش مسموح تحذفه.</p>') +
         '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
-      sh.querySelector('[data-act="del-file"]').addEventListener('click', async () => {
+      const delBtn = sh.querySelector('[data-act="del-file"]');
+      if (delBtn) delBtn.addEventListener('click', async () => {
         if (!(await C().confirmAsk('هيتحذف الملف نهائي. متأكد؟'))) return;
         const f = C().fileOf(cur.id);
         try { await C().deleteFile(cur.id); C().closeSheet(); C().toast('اتحذف'); C().go('#/s/' + (f ? f.subject_id : '')); }
@@ -2913,7 +2914,8 @@ window.SP = window.SP || {};
       '<button class="btn btn-soft btn-block" data-act="menu-rename" data-id="' + subjectId + '">تغيير الاسم</button>' +
       ((C.subjectOf(subjectId) || {}).user_id === (C.state.session && C.state.session.user.id) ? '<button class="btn btn-danger btn-block" data-act="menu-delete" data-id="' + subjectId + '">حذف المادة وكل ملفاتها</button>' : '<p class="muted" style="font-size:.8rem;margin:0">المادة دي مش بتاعتك، فمش مسموح تحذفها.</p>') +
       '<button class="btn btn-ghost btn-block" data-act="close-sheet">إلغاء</button></div>');
-    s.querySelector('[data-act="menu-delete"]').addEventListener('click', async () => {
+    const delSub = s.querySelector('[data-act="menu-delete"]');
+    if (delSub) delSub.addEventListener('click', async () => {
       if (!(await C.confirmAsk('هتتحذف المادة وكل ملفاتها. متأكد؟'))) return;
       try { await C.deleteSubject(subjectId); C.closeSheet(); C.toast('اتحذفت المادة'); C.go('#/'); }
       catch (e) { C.toast(e.message, 1); }
