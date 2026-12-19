@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20a -->
+<!-- build: feat-2026-12-20b -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -355,7 +355,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20a',
+  BUILD: '2026-12-20b',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -1304,7 +1304,7 @@ SP.reader = (function () {
     const sub = C().subjectOf(f.subject_id);
     const body = SP.views.topbar(f.title || 'ملف', sub ? '#/s/' + sub.id : '#/',
       '<button class="iconbtn' + (enhOn() ? ' on' : '') + '" data-act="toggle-enh" aria-label="تحسين الوضوح" title="تحسين وضوح الصفحة">✨</button>' +
-      '<button class="iconbtn' + (nightOn() ? ' on' : '') + '" data-act="toggle-night" aria-label="قراءة ليلية" title="قراءة ليلية مريحة">🌙</button>' +
+      '<button class="iconbtn' + (nightOn() ? ' on' : '') + '" data-act="toggle-night" aria-label="قراءة ليلية" title="قراءة ليلية مريحة">🌗</button>' +
       '<button class="iconbtn" data-act="file-menu" data-id="' + id + '" aria-label="خيارات">⋯</button>') +
       '<div class="pad">' +
       '<div class="tabs" id="tabs">' +
