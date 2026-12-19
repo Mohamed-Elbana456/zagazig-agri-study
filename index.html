@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: theme-2026-12-19a -->
+<!-- build: theme-2026-12-19b -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -1008,7 +1008,10 @@ SP.views = (function () {
     return (opts.nav === false ? '<div class="app no-nav">' : '<div class="app">') + inner + '</div>';
   }
 
-  const themeBtn = () => '<button class="iconbtn" data-act="theme" aria-label="الوضع الليلي" title="الوضع الليلي">🌙</button>';
+  const themeBtn = () => {
+    const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+    return '<button class="iconbtn" data-act="theme" aria-label="' + (dark ? 'الوضع النهاري' : 'الوضع الليلي') + '" title="' + (dark ? 'الوضع النهاري' : 'الوضع الليلي') + '">' + (dark ? '☀️' : '🌙') + '</button>';
+  };
 
   function topbar(title, backHash, actions) {
     return '<div class="topbar">' +
