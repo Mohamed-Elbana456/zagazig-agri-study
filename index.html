@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20d -->
+<!-- build: feat-2026-12-20e -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -327,6 +327,9 @@ input,select,textarea{border-radius:12px;border:1px solid var(--line);padding:10
 .admgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .iconbtn.on{background:var(--green-2);color:#fff;border-color:var(--green-2)}
 .reader.night{background:#211a14 !important}
+.nbadge{position:absolute;top:-4px;left:-6px;background:var(--accent);color:#231a00;font-size:.6rem;font-weight:800;border-radius:999px;padding:1px 5px;line-height:1.4}
+.nav-in a{position:relative}
+.chip-new{background:var(--accent);color:#231a00;font-size:.62rem;font-weight:800;border-radius:999px;padding:2px 7px;margin-inline-start:6px;white-space:nowrap}
 .quick{display:flex;gap:8px;margin:12px 0 4px}
 .qbtn{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;border-radius:16px;background:var(--card);border:1px solid var(--line);font-size:.76rem;font-weight:600;color:var(--ink);box-shadow:var(--shadow)}
 .qbtn b{font-size:1.15rem}
@@ -355,7 +358,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20d',
+  BUILD: '2026-12-20e',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -689,13 +692,16 @@ SP.core = (function () {
       sb.from('sp_progress').select('file_id,status,pages_read,quiz_score,quiz_total,last_opened'),
       sb.from('sp_settings').select('user_id,site_title,uni_name,hero_title,college_line,owner_name,hero_note,hero_image,avatar_image,whatsapp_number,footer_text,accent,theme').order('created_at', { ascending: true }).limit(1).maybeSingle(),
       sb.from('sp_exams').select('id,title,exam_date,subject_id').order('exam_date', { ascending: true }).limit(50),
-      sb.from('sp_announcements').select('id,body,created_at').order('created_at', { ascending: false }).limit(50),
+      sb.from('sp_announcements').select('id,body,created_at,pinned,expires_at').order('created_at', { ascending: false }).limit(50),
       sb.from('sp_shares').select('id,title,summary,author,created_at,subject_id,file_id,is_hidden').order('created_at', { ascending: false }).limit(40),
       sb.from('sp_site').select('*').maybeSingle()
     ]);
     for (const r of [subs, secs, files, prog]) if (r.error) throw r.error;
     state.exams = (exams && exams.data) || [];
-    state.announcements = (anns && anns.data) || [];
+    const nowMs = Date.now();
+    state.announcements = ((anns && anns.data) || [])
+      .filter(function (a) { return !a.expires_at || new Date(a.expires_at).getTime() > nowMs; })
+      .sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || new Date(b.created_at) - new Date(a.created_at); });
     state.shares = (shares && shares.data) || [];
     state.subjects = subs.data || [];
     state.sections = secs.data || [];
@@ -712,6 +718,11 @@ SP.core = (function () {
     return state;
   }
 
+  function seenKey() { return 'sp_seen_' + (state.session && state.session.user ? state.session.user.id : 'x'); }
+  function lastSeen() { try { return Number(localStorage.getItem(seenKey()) || 0); } catch (e) { return 0; } }
+  function markSeen() { try { localStorage.setItem(seenKey(), String(Date.now())); } catch (e) {} }
+  function isNew(f) { const t = lastSeen(); return !!(f && f.created_at && t && new Date(f.created_at).getTime() > t); }
+  function newFiles() { return (state.files || []).filter(function (f) { return isNew(f); }); }
   const filesOfSubject = sid => state.files.filter(f => f.subject_id === sid);
   const sectionsOfSubject = sid => state.sections.filter(s => s.subject_id === sid);
   const filesOfSection = secid => state.files.filter(f => f.section_id === secid);
@@ -1003,7 +1014,7 @@ SP.core = (function () {
     sb, state, esc, toast, sheet, closeSheet, confirmAsk, usernameToEmail, emailToUsername, checkUsername, cleanUser, settings, fmtSize, kindLabel, kindIcon,
     signIn, signUp, signOut, arErr, load, filesOfSubject, sectionsOfSubject, filesOfSection,
     progressOf, subjectOf, fileOf, stats, addSubject, addSection, deleteFile, deleteSubject,
-    deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote,
+    deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote, markSeen, lastSeen, isNew, newFiles,
     signedUrl, getFileFull, search, route, go, loadAttendance, markAttendance,
     reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature, waNumber,
     setTheme, toggleTheme, syncThemeButtons, resolveTheme
@@ -1036,8 +1047,10 @@ SP.views = (function () {
 
   function nav(active) {
     const items = [['#/', 'الرئيسية', '🏠', 'home'], ['#/study', 'دراستي', '📚', 'study'], ['#/search', 'بحث', '🔍', 'search'], ['#/settings', 'الإعدادات', '⚙️', 'settings']];
+    let nnew = 0;
+    try { nnew = C().newFiles().length; } catch (e) { nnew = 0; }
     return '<div class="nav"><div class="nav-in">' + items.map(i =>
-      '<a href="' + i[0] + '" class="' + (active === i[3] ? 'on' : '') + '"><b>' + i[2] + '</b>' + i[1] + '</a>').join('') + '</div></div>';
+      '<a href="' + i[0] + '" class="' + (active === i[3] ? 'on' : '') + '"><b>' + i[2] + (i[3] === 'study' && nnew ? '<span class="nbadge">' + (nnew > 9 ? '9+' : nnew) + '</span>' : '') + '</b>' + i[1] + '</a>').join('') + '</div></div>';
   }
 
   /* ---------------- HOME ---------------- */
@@ -1066,6 +1079,13 @@ SP.views = (function () {
       '</div></div>';
 
     body += '<div class="pad">';
+    const nf = C().newFiles();
+    if (nf.length) {
+      body += '<button class="card" style="width:100%;text-align:right;padding:11px 13px;margin-bottom:10px;display:flex;gap:10px;align-items:center;border-color:var(--accent)" data-go="#/study">' +
+        '<div style="font-size:1.3rem">🔔</div><div style="flex:1"><b style="font-size:.86rem">' + (nf.length === 1 ? 'ملف جديد نزل' : nf.length + ' ملفات جديدة نزلت') + '</b>' +
+        '<div class="muted" style="font-size:.74rem">' + esc(nf[0].title || '') + (nf.length > 1 ? ' و' + (nf.length - 1) + ' كمان' : '') + '</div></div>' +
+        '<div style="color:var(--green-2);font-weight:700">›</div></button>';
+    }
     body += '<div class="quick">' +
       '<button class="qbtn" data-go="#/progress"><b>📈</b>تقدمي</button>' +
       '<button class="qbtn" data-go="#/schedule"><b>🗓️</b>الجدول</button>' +
@@ -1197,6 +1217,7 @@ SP.views = (function () {
       '<div class="file-main"><b>' + esc(f.title) + '</b><small>' +
       C().kindLabel(f.kind) + (f.page_count ? ' · ' + f.page_count + ' صفحة' : '') +
       (f.size_bytes ? ' · ' + C().fmtSize(f.size_bytes) : '') + '</small></div>' +
+      (C().isNew(f) ? '<span class="chip-new">جديد</span>' : '') +
       '<span class="dot ' + p + '"></span></button>';
   }
 
@@ -1501,7 +1522,8 @@ SP.reader = (function () {
       '<button class="iconbtn" data-zoom="-1">−</button><button class="iconbtn" data-zoom="1">+</button></div>' +
       '<div class="row" style="margin-top:8px"><button class="btn btn-soft" style="flex:1" data-act="offline-save">⬇️ نزّل للمذاكرة بدون نت</button>' +
       '<button class="btn btn-ghost" style="flex:1" data-act="share-link">🔗 شارك الملف</button></div>' +
-      '<div class="hint" id="pdfhint"></div>';
+      '<div class="hint" id="pdfhint"></div>' +
+      (d.enh_path ? '<div class="muted" style="font-size:.72rem;text-align:center;margin-top:6px">✨ بتقرأ النسخة المحسّنة من الملف</div>' : '');
 
     try {
       if (!cur.doc) {
@@ -2284,6 +2306,7 @@ SP.study = (function () {
   async function render() {
     const app = document.getElementById('app');
     app.innerHTML = SP.views.topbar('دراستي', '#/') + '<div class="pad"><div class="skel" style="height:120px"></div></div>' + SP.views.nav('study');
+    setTimeout(function () { try { C().markSeen(); } catch (e) {} }, 5000);
     if (!st.loaded) { try { await load(); } catch (e) { C().toast('مشكلة في تحميل بيانات الدراسة', 1); } }
     app.innerHTML = SP.views.topbar('دراستي', '#/') + page();
     if (Number(localStorage.getItem('sp_timer_start') || 0)) startTicking();
@@ -2465,8 +2488,8 @@ SP.more = (function () {
     const st = C().state;
     const anns = st.announcements || [];
     let html = anns.length
-      ? anns.map(a => '<div class="card" style="padding:14px;margin-bottom:10px">' +
-          '<div class="muted" style="font-size:.72rem;margin-bottom:4px">📢 ' + new Date(a.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }) + '</div>' +
+      ? anns.map(a => '<div class="card" style="padding:14px;margin-bottom:10px' + (a.pinned ? ';border-color:var(--accent)' : '') + '">' +
+          '<div class="muted" style="font-size:.72rem;margin-bottom:4px">' + (a.pinned ? '📌 مثبت · ' : '📢 ') + new Date(a.created_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' }) + (a.expires_at ? ' · لحد ' + new Date(a.expires_at).toLocaleDateString('ar-EG', { day: 'numeric', month: 'numeric' }) : '') + '</div>' +
           '<div style="white-space:pre-wrap;line-height:1.85">' + esc(a.body) + '</div></div>').join('')
       : '<div class="empty card"><div class="big">📢</div><h3>مفيش إعلانات دلوقتي</h3><p>أي إعلان من الكلية هيظهر هنا.</p></div>';
     document.getElementById('app').innerHTML = SP.views.topbar('إعلانات الكلية', '#/') + '<div class="pad">' + html + '</div>' + SP.views.nav('home');
@@ -2690,6 +2713,7 @@ SP.admin = (function () {
         ? '<div class="card" style="padding:10px 12px">' + C().state.announcements.slice(0, 5).map(a =>
             '<div style="display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;font-size:.8rem">' +
             '<span style="flex:1">' + esc(a.body.slice(0, 90)) + '</span>' +
+            '<button class="btn-ghost" data-adm="pin-ann" data-id="' + a.id + '" data-on="' + (a.pinned ? '1' : '0') + '">' + (a.pinned ? '📌' : '📍') + '</button>' +
             '<button class="btn-ghost" style="color:var(--danger)" data-adm="del-ann" data-id="' + a.id + '">×</button></div>').join('') + '</div>'
         : '<div class="empty card"><p>مفيش إعلانات.</p></div>');
 
@@ -3131,6 +3155,11 @@ SP.admin = (function () {
     if (act === 'student') { const row = b.closest('tr'); const em = row ? row.querySelector('td') : null; studentPage(id, em ? em.innerText.replace(' 👑','') : ''); return true; }
     if (act === 'back') { render(); return true; }
     if (act === 'add-ann') { addAnnouncement(); return true; }
+    if (act === 'pin-ann') {
+      const on = b.dataset.on === '1';
+      C().sb.from('sp_announcements').update({ pinned: !on }).eq('id', id).then(r => { if (r.error) return C().toast(C().arErr(r.error), 1); C().toast(!on ? 'اتثبت' : 'اتشال التثبيت'); return C().load().then(render); });
+      return true;
+    }
     if (act === 'del-ann') {
       C().sb.from('sp_announcements').delete().eq('id', id).then(() => C().load().then(render));
       return true;
@@ -3186,12 +3215,18 @@ SP.admin = (function () {
   function addAnnouncement() {
     const s = C().sheet('<h2>إعلان جديد</h2><p class="sub">هيظهر لكل الطلبة على الصفحة الرئيسية.</p>' +
       '<div class="field"><label>نص الإعلان</label><textarea id="ann-body" placeholder="مثال: امتحان الكيمياء يوم الخميس في مدرج ٣"></textarea></div>' +
+      '<div class="field"><label>ينتهي في (اختياري)</label><input type="date" id="ann-exp"></div>' +
+      '<div class="field"><label><input type="checkbox" id="ann-pin" style="width:auto;margin-inline-end:6px">ثبّت الإعلان فوق</label></div>' +
       '<div class="row"><button class="btn btn-soft" data-act="close-sheet">إلغاء</button>' +
       '<button class="btn btn-primary" data-adm="save-ann">نشر</button></div>');
     s.querySelector('[data-adm="save-ann"]').addEventListener('click', () => {
       const body = s.querySelector('#ann-body').value.trim();
       if (body.length < 4) return C().toast('اكتب نص الإعلان', 1);
-      C().sb.from('sp_announcements').insert({ user_id: C().state.session.user.id, body })
+      const expEl = s.querySelector('#ann-exp'), pinEl = s.querySelector('#ann-pin');
+      const row = { user_id: C().state.session.user.id, body };
+      if (expEl && expEl.value) row.expires_at = new Date(expEl.value + 'T23:59:59').toISOString();
+      if (pinEl && pinEl.checked) row.pinned = true;
+      C().sb.from('sp_announcements').insert(row)
         .then(r => { if (r.error) return C().toast(C().arErr(r.error), 1); C().closeSheet(); C().toast('اتنشر'); return C().load().then(render); })
         .catch(e => C().toast(String(e), 1));
     });
