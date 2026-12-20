@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20l -->
+<!-- build: feat-2026-12-20m -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -2944,14 +2944,28 @@ SP.admin = (function () {
     C().toast('خلص التحسين: ' + ok + ' ملف');
     await C().load(); render();
   }
-  async function toggleAutoEnh() {
+  async function toggleAutoEnh(btn) {
     const v = C().settings().auto_enhance;
     const on = !(v === false || v === 'false' || v === 0);
+    const next = !on;
+    const paint = function (x) {
+      if (!btn) return;
+      btn.textContent = x ? 'تلقائي شغّال' : 'تلقائي مقفول';
+      btn.className = 'btn ' + (x ? 'btn-primary' : 'btn-soft');
+    };
+    const remember = function (x) {
+      const st = C().state;
+      if (st.site) st.site.auto_enhance = x;
+      if (st.settings) st.settings.auto_enhance = x;
+    };
+    remember(next); paint(next);
     try {
-      await C().saveSite({ auto_enhance: !on });
-      C().toast(!on ? 'التحسين التلقائي اشتغل' : 'التحسين التلقائي اتقفل');
-      render();
-    } catch (e) { C().toast(C().arErr(e), 1); }
+      await C().saveSite({ auto_enhance: next });
+      C().toast(next ? 'التحسين التلقائي اشتغل' : 'التحسين التلقائي اتقفل');
+    } catch (e) {
+      remember(on); paint(on);
+      C().toast(C().arErr(e), 1);
+    }
   }
 
   const TABLES = { files: 'sp_files', sections: 'sp_sections', exams: 'sp_exams', log: 'sp_study_log', attendance: 'sp_attendance', cards: 'sp_cards', timetable: 'sp_timetable' };
@@ -3021,10 +3035,27 @@ SP.admin = (function () {
     C().toast(hide ? 'اتخفت من الطلبة' : 'بقت ظاهرة للطلبة'); loadShares();
   }
 
-  async function toggleFeature(key) {
+  async function toggleFeature(key, btn) {
     const on = C().feature(key);
-    try { await C().setFeature(key, !on); C().toast(!on ? 'اتشغّل' : 'اتقفل'); render(); }
-    catch (e) { C().toast(C().arErr(e), 1); }
+    const next = !on;
+    const paint = function (v) {
+      if (!btn) return;
+      btn.textContent = v ? 'شغّال' : 'مقفول';
+      btn.className = 'btn ' + (v ? 'btn-primary' : 'btn-soft');
+    };
+    const remember = function (v) {
+      const st = C().state;
+      if (st.site) st.site[key] = v;
+      if (st.settings) st.settings[key] = v;
+    };
+    remember(next); paint(next);
+    try {
+      await C().setFeature(key, next);
+      C().toast(next ? 'اتشغّل' : 'اتقفل');
+    } catch (e) {
+      remember(on); paint(on);
+      C().toast(C().arErr(e), 1);
+    }
   }
 
   async function contentSheet(kind) {
@@ -3232,7 +3263,7 @@ SP.admin = (function () {
     const b = e.target.closest('[data-adm]');
     if (!b) return false;
     const act = b.dataset.adm, id = b.dataset.id;
-    if (act === 'toggle') { toggleFeature(b.dataset.key); return true; }
+    if (act === 'toggle') { toggleFeature(b.dataset.key, b); return true; }
     if (act === 'share-del') { deleteShare(id); return true; }
     if (act === 'share-hide') { hideShare(id, b.dataset.on !== '1'); return true; }
     if (act === 'content') { contentSheet(b.dataset.kind); return true; }
@@ -3254,7 +3285,7 @@ SP.admin = (function () {
     if (act === 'reextract') { reextract(); return true; }
     if (act === 'enh-file') { enhOne(id); return true; }
     if (act === 'enh-all') { enhAll(); return true; }
-    if (act === 'enh-auto') { toggleAutoEnh(); return true; }
+    if (act === 'enh-auto') { toggleAutoEnh(b); return true; }
     if (act === 'save-site') { saveSiteFromForm(); return true; }
     if (act === 'subj-up') { moveSubject(id, -1); return true; }
     if (act === 'subj-down') { moveSubject(id, 1); return true; }
