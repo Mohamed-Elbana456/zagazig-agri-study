@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20p -->
+<!-- build: feat-2026-12-20q -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -359,7 +359,7 @@ window.APP_CONFIG = {
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
   VAPID_PUBLIC: 'BAmG0o0H-Mi5IUYEg1UGr1DcZszVvVtpOU8yFpvPYCk3yag7MyiIbqg-GrUQXVRdOEK9is7hg_YAIhM88_AzvAQ',
-  BUILD: '2026-12-20i',
+  BUILD: '2026-12-20q',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -1012,26 +1012,43 @@ SP.core = (function () {
   function pushSupported() {
     return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
   }
+  function withTimeout(p, ms, msg) {
+    return Promise.race([p, new Promise(function (_, rej) { setTimeout(function () { rej(new Error(msg)); }, ms); })]);
+  }
   async function pushState() {
     if (!pushSupported()) return 'unsupported';
-    if (Notification.permission === 'denied') return 'denied';
+    try { if (Notification.permission === 'denied') return 'denied'; } catch (e0) { return 'unsupported'; }
     try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      const sub = reg && await reg.pushManager.getSubscription();
+      const reg = await withTimeout(navigator.serviceWorker.getRegistration(), 3000, 'sw');
+      const sub = reg ? await withTimeout(reg.pushManager.getSubscription(), 3000, 'sub') : null;
       return sub ? 'on' : (Notification.permission === 'granted' ? 'granted' : 'off');
     } catch (e) { return 'off'; }
   }
   async function pushOn() {
-    if (!pushSupported()) throw new Error('المتصفح ده مش بيدعم الإشعارات');
-    const perm = await Notification.requestPermission();
-    if (perm !== 'granted') throw new Error('المتصفح رفض الإشعارات — تقدر تسمح بها من إعدادات الموقع في المتصفح');
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(CFG.VAPID_PUBLIC) });
+    if (!('Notification' in window)) throw new Error('التطبيق اللي بتفتح منه الموقع مش بيدعم الإشعارات. افتح الموقع من Chrome وشغّلها من هناك.');
+    if (!pushSupported()) throw new Error('المتصفح ده مش بيدعم إشعارات الويب (Service Worker أو Push مش متاح). جرّب تفتح الموقع من Chrome.');
+    if (Notification.permission === 'denied') throw new Error('الإشعارات مرفوضة للموقع ده من إعدادات المتصفح. اسمح بها من إعدادات الموقع (علامة القفل جنب العنوان) وبعدها اضغط شغّل تاني.');
+    let perm = Notification.permission;
+    if (perm !== 'granted') {
+      try {
+        perm = await withTimeout(Notification.requestPermission(), 12000, 'المتصفح مافتحش نافذة السماح. جرّب تفتح الموقع من Chrome واضغط شغّل تاني.');
+      } catch (e) { throw new Error(e.message || 'المتصفح مافتحش نافذة السماح.'); }
+    }
+    if (perm !== 'granted') throw new Error('المتصفح رفض الإشعارات. تقدر تسمح بها من إعدادات الموقع في المتصفح.');
+    let reg;
+    try { reg = await withTimeout(navigator.serviceWorker.ready, 8000, 'خدمة الإشعارات مش جاهزة. اقفل الصفحة وافتحها تاني.'); }
+    catch (e) { throw new Error(e.message); }
+    let sub;
+    try {
+      sub = await withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(CFG.VAPID_PUBLIC) }), 15000, 'التسجيل في خدمة الإشعارات واخد وقت طويل. جرّب تاني.');
+    } catch (e) {
+      throw new Error('مسموح بالإشعارات بس التسجيل فشل: ' + ((e && e.message) ? e.message : 'سبب غير معروف'));
+    }
     const j = sub.toJSON();
     const { error } = await sb.from('sp_push_subs').upsert({
       user_id: state.session.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth
     }, { onConflict: 'endpoint' });
-    if (error) throw error;
+    if (error) throw new Error('مسموح بالإشعارات بس الحفظ في السيرفر فشل: ' + error.message);
     return true;
   }
   async function pushOff() {
@@ -3474,18 +3491,50 @@ window.SP = window.SP || {};
 
   async function doPushToggle(btn) {
     try { localStorage.setItem('sp_push_asked', '1'); } catch (e0) {}
+    const el = document.getElementById('push-state');
+    const setLine = function (t) { if (el) el.textContent = t; };
     if (btn) btn.disabled = true;
+    setLine('بيحاول يشغّل الإشعارات…');
+    if (btn) btn.textContent = '...';
+    let errMsg = '';
     try {
       const st = await C().pushState();
-      if (st === 'on') { await C().pushOff(); C().toast('الإشعارات اتقفلت'); }
-      else { await C().pushOn(); C().toast('الإشعارات شغالة ✅'); }
-    } catch (e) { C().toast(e.message || 'مش قادر أشغّل الإشعارات', 1); }
+      if (st === 'on') {
+        await C().pushOff();
+        C().toast('الإشعارات اتقفلت');
+        setLine('مقفولة — شغّلها عشان تعرف أول ما ينزل ملف');
+        if (btn) btn.textContent = 'شغّل';
+      } else if (st === 'unsupported') {
+        errMsg = 'المتصفح أو التطبيق اللي بتفتح منه الموقع مش بيدعم الإشعارات. افتح الموقع من Chrome وشغّلها من هناك.';
+        C().toast(errMsg, 1);
+        setLine('مش مدعومة هنا — افتح الموقع من Chrome');
+        if (btn) btn.textContent = 'شغّل';
+      } else if (st === 'denied') {
+        errMsg = 'الإشعارات مرفوضة من إعدادات المتصفح. اسمح بها من إعدادات الموقع وبعدها اضغط شغّل.';
+        C().toast(errMsg, 1);
+        setLine('مرفوضة — اسمح بها من إعدادات الموقع');
+        if (btn) btn.textContent = 'شغّل';
+      } else {
+        await C().pushOn();
+        C().toast('الإشعارات شغالة ✅');
+        setLine('شغالة على الجهاز ده');
+        if (btn) btn.textContent = 'اقفل';
+      }
+    } catch (e) {
+      errMsg = (e && e.message) ? e.message : 'مش قادر أشغّل الإشعارات';
+      C().toast(errMsg, 1);
+      setLine(errMsg);
+      if (btn) btn.textContent = 'شغّل';
+    }
     if (btn) btn.disabled = false;
-    const s2 = await C().pushState();
-    const el = document.getElementById('push-state'), b2 = document.getElementById('push-btn');
-    if (el) el.textContent = s2 === 'on' ? 'شغالة على الجهاز ده' : s2 === 'denied' ? 'المتصفح رافض — اسمح بها من إعدادات الموقع' : s2 === 'unsupported' ? 'المتصفح ده مش بيدعم الإشعارات' : 'مقفولة';
-    if (b2) b2.textContent = s2 === 'on' ? 'اقفل' : 'شغّل';
-    if (s2 === 'on' && btn && btn.closest('.card') && btn.closest('.card').parentNode && btn.closest('.card').querySelector('b')) { try { btn.closest('.card').remove(); } catch (e3) {} }
+    if (!errMsg) {
+      const s2 = await C().pushState();
+      if (el) el.textContent = s2 === 'on' ? 'شغالة على الجهاز ده' : s2 === 'denied' ? 'المتصفح رافض — اسمح بها من إعدادات الموقع' : s2 === 'unsupported' ? 'المتصفح ده مش بيدعم الإشعارات' : 'مقفولة';
+      if (btn) btn.textContent = s2 === 'on' ? 'اقفل' : 'شغّل';
+    }
+    if (btn && btn.closest && btn.closest('.card') && btn.closest('.card').parentNode && btn.closest('.card').querySelector('b')) {
+      try { if (document.getElementById('push-btn') && document.getElementById('push-state') && el && el.textContent === 'شغالة على الجهاز ده' && C().pushState) { /* keep the card so the user sees the state */ } } catch (e3) {}
+    }
   }
 
   function render() {
