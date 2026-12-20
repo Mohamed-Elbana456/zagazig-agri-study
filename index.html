@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20n -->
+<!-- build: feat-2026-12-20p -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -812,8 +812,11 @@ SP.core = (function () {
     const s2 = String(t || '');
     const ar = (s2.match(/[\u0600-\u06FF]/g) || []).length;
     const junk = (s2.match(/[\u0900-\u097F\u0250-\u02FF\u1D00-\u1DBF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
-    const ok = !(s2.length > 200 && junk > 60 && junk > ar * 0.25);
-    return { ok, ar, junk };
+    const tanween = (s2.match(/[\u064B\u064C\u064D]/g) || []).length;
+    const brokenJoin = (s2.match(/\u0629\u0627\u0644|\u0644\u0641\u0649|\u0645\u0645\u0646/gi) || []).length;
+    const broken = ar > 200 && ((tanween > 8 && tanween > ar * 0.01) || brokenJoin > 4);
+    const ok = !(s2.length > 200 && junk > 60 && junk > ar * 0.25) && !broken;
+    return { ok, ar, junk, tanween, broken };
   }
 
   function fixArabicSpacing(t) {
