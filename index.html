@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20q -->
+<!-- build: feat-2026-12-20r -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -359,7 +359,7 @@ window.APP_CONFIG = {
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
   VAPID_PUBLIC: 'BAmG0o0H-Mi5IUYEg1UGr1DcZszVvVtpOU8yFpvPYCk3yag7MyiIbqg-GrUQXVRdOEK9is7hg_YAIhM88_AzvAQ',
-  BUILD: '2026-12-20q',
+  BUILD: '2026-12-20r',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -1988,7 +1988,7 @@ SP.reader = (function () {
     const act = t.dataset.act;
     if (act === 'toggle-enh') { toggleEnh(); return true; }
     if (act === 'toggle-night') { toggleNight(); return true; }
-    if (act === 'push-toggle') { doPushToggle(t); return true; }
+    if (act === 'push-toggle') { return false; }
     if (act === 'offline-save') { offlineSave(); return true; }
     if (act === 'share-link') { shareLink(); return true; }
     if (act === 'ai-summary') { aiSummary(t); return true; }
@@ -3795,6 +3795,7 @@ window.SP = window.SP || {};
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act, id = b.dataset.id;
+    if (act === 'push-toggle') { doPushToggle(b); return; }
     if (act === 'menu') return menuSheet();
     if (act === 'close-sheet') return C.closeSheet();
     if (act === 'new-subject') return C.feature('subjects') ? newSubjectSheet() : C.toast('إضافة المواد مقفولة من الإدارة', 1);
