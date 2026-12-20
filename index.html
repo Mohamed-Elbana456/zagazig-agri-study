@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20s -->
+<!-- build: feat-2026-12-20t -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -359,7 +359,7 @@ window.APP_CONFIG = {
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
   VAPID_PUBLIC: 'BAmG0o0H-Mi5IUYEg1UGr1DcZszVvVtpOU8yFpvPYCk3yag7MyiIbqg-GrUQXVRdOEK9is7hg_YAIhM88_AzvAQ',
-  BUILD: '2026-12-20s',
+  BUILD: '2026-12-20t',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -1622,7 +1622,9 @@ SP.reader = (function () {
     }
     const szTxt = d.size_bytes ? C().fmtSize(d.size_bytes) : '';
     pane.innerHTML = '<div class="reader" id="reader"><div style="padding:26px 14px;text-align:center;color:var(--ink-2)">' +
-      '<div class="spin"></div><div style="margin-top:10px;font-size:.82rem">بيتحمّل الملف' + (szTxt ? ' (' + szTxt + ')' : '') + '…</div></div></div>' +
+      '<div class="spin"></div><div id="loadmsg" style="margin-top:10px;font-size:.82rem">بنجهّز أول صفحة' + (szTxt ? ' (' + szTxt + ')' : '') + '…</div>' +
+      '<div id="pdffallback" hidden style="margin-top:12px"><button class="btn btn-soft" style="font-size:.8rem" data-act="open-pdf-tab">افتح الملف في تاب جديد</button>' +
+      '<div class="muted" style="font-size:.7rem;margin-top:6px">لو التحميل واخد وقت، افتحه في تاب لوحده وكمّل من هناك</div></div></div></div>' +
       '<div class="toolbar"><button class="iconbtn" data-pg="-1">›</button>' +
       '<span class="pg" id="pg">…</span>' +
       '<button class="iconbtn" data-pg="1">‹</button>' +
@@ -1642,8 +1644,17 @@ SP.reader = (function () {
         if (!url && d.enh_path) { try { url = await C().signedUrl(d.enh_path, 3600); } catch (e) { url = null; } }
         if (!url) url = await C().signedUrl(d.storage_path, 3600);
         cur.url = url;
-        cur.doc = await pdfjsLib.getDocument({ url }).promise;
+        if (cur.fbTimer) { clearTimeout(cur.fbTimer); cur.fbTimer = null; }
+        cur.fbTimer = setTimeout(function () {
+          const fb = document.getElementById('pdffallback');
+          if (fb && document.getElementById('loadmsg')) { fb.hidden = false; }
+        }, 4000);
+        const msg = document.getElementById('loadmsg');
+        if (msg) msg.textContent = 'بنحمّل أول صفحة…';
+        cur.doc = await pdfjsLib.getDocument({ url: url, disableAutoFetch: true, disableStream: false, rangeChunkSize: 131072 }).promise;
+        if (cur.fbTimer) { clearTimeout(cur.fbTimer); cur.fbTimer = null; }
         cur.pages = cur.doc.numPages;
+        if (msg) msg.textContent = 'صفحة ' + cur.page + ' من ' + cur.pages;
         const saved = Number((function () { try { return localStorage.getItem(pgKey(cur.id)); } catch (e) { return 0; } })() || 0);
         if (!cur.q && saved > 1 && saved <= cur.pages) {
           cur.page = saved;
@@ -1988,6 +1999,11 @@ SP.reader = (function () {
       return true;
     }
     const act = t.dataset.act;
+    if (act === 'open-pdf-tab') {
+      if (cur.url) window.open(cur.url, '_blank', 'noopener');
+      else C().toast('لسه بيجهّز الرابط — ثانية واحدة');
+      return true;
+    }
     if (act === 'toggle-enh') { toggleEnh(); return true; }
     if (act === 'toggle-night') { toggleNight(); return true; }
     if (act === 'push-toggle') { return false; }
