@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20t -->
+<!-- build: feat-2026-12-20u -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -359,7 +359,7 @@ window.APP_CONFIG = {
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
   VAPID_PUBLIC: 'BAmG0o0H-Mi5IUYEg1UGr1DcZszVvVtpOU8yFpvPYCk3yag7MyiIbqg-GrUQXVRdOEK9is7hg_YAIhM88_AzvAQ',
-  BUILD: '2026-12-20t',
+  BUILD: '2026-12-20u',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -3516,42 +3516,39 @@ window.SP = window.SP || {};
     if (btn) btn.textContent = '...';
     let errMsg = '';
     try {
-      const st = await C().pushState();
+      const st = await C.pushState();
       if (st === 'on') {
-        await C().pushOff();
-        C().toast('الإشعارات اتقفلت');
+        await C.pushOff();
+        C.toast('الإشعارات اتقفلت');
         setLine('مقفولة — شغّلها عشان تعرف أول ما ينزل ملف');
         if (btn) btn.textContent = 'شغّل';
       } else if (st === 'unsupported') {
         errMsg = 'المتصفح أو التطبيق اللي بتفتح منه الموقع مش بيدعم الإشعارات. افتح الموقع من Chrome وشغّلها من هناك.';
-        C().toast(errMsg, 1);
+        C.toast(errMsg, 1);
         setLine('مش مدعومة هنا — افتح الموقع من Chrome');
         if (btn) btn.textContent = 'شغّل';
       } else if (st === 'denied') {
         errMsg = 'الإشعارات مرفوضة من إعدادات المتصفح. اسمح بها من إعدادات الموقع وبعدها اضغط شغّل.';
-        C().toast(errMsg, 1);
+        C.toast(errMsg, 1);
         setLine('مرفوضة — اسمح بها من إعدادات الموقع');
         if (btn) btn.textContent = 'شغّل';
       } else {
-        await C().pushOn();
-        C().toast('الإشعارات شغالة ✅');
+        await C.pushOn();
+        C.toast('الإشعارات شغالة ✅');
         setLine('شغالة على الجهاز ده');
         if (btn) btn.textContent = 'اقفل';
       }
     } catch (e) {
       errMsg = (e && e.message) ? e.message : 'مش قادر أشغّل الإشعارات';
-      C().toast(errMsg, 1);
+      C.toast(errMsg, 1);
       setLine(errMsg);
       if (btn) btn.textContent = 'شغّل';
     }
     if (btn) btn.disabled = false;
     if (!errMsg) {
-      const s2 = await C().pushState();
+      const s2 = await C.pushState();
       if (el) el.textContent = s2 === 'on' ? 'شغالة على الجهاز ده' : s2 === 'denied' ? 'المتصفح رافض — اسمح بها من إعدادات الموقع' : s2 === 'unsupported' ? 'المتصفح ده مش بيدعم الإشعارات' : 'مقفولة';
       if (btn) btn.textContent = s2 === 'on' ? 'اقفل' : 'شغّل';
-    }
-    if (btn && btn.closest && btn.closest('.card') && btn.closest('.card').parentNode && btn.closest('.card').querySelector('b')) {
-      try { if (document.getElementById('push-btn') && document.getElementById('push-state') && el && el.textContent === 'شغالة على الجهاز ده' && C().pushState) { /* keep the card so the user sees the state */ } } catch (e3) {}
     }
   }
 
