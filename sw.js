@@ -1,5 +1,5 @@
 /* service worker: offline shell + offline files */
-const CACHE = 'sp-v3';
+const CACHE = 'sp-v4';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest'];
 
 self.addEventListener('install', e => {
@@ -32,3 +32,24 @@ self.addEventListener('fetch', e => {
   }));
 });
 self.addEventListener('message', e => { if (e.data === 'skip-waiting') self.skipWaiting(); });
+
+self.addEventListener('push', e => {
+  let d = { title: 'ملف جديد', body: '', url: '/' };
+  try { d = Object.assign(d, e.data ? e.data.json() : {}); } catch (err) { d.body = e.data ? e.data.text() : ''; }
+  e.waitUntil(self.registration.showNotification(d.title || 'ملف جديد', {
+    body: d.body || '',
+    icon: '/manifest.webmanifest',
+    badge: '/manifest.webmanifest',
+    dir: 'rtl',
+    lang: 'ar',
+    data: { url: d.url || '/' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const u = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if ('focus' in c) { c.navigate(u); return c.focus(); } }
+    return self.clients.openWindow(u);
+  }));
+});
