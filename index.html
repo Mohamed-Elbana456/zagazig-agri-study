@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20f -->
+<!-- build: feat-2026-12-20g -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -358,7 +358,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20f',
+  BUILD: '2026-12-20g',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -757,10 +757,10 @@ SP.core = (function () {
   }
   async function deleteFile(id) {
     const f = fileOf(id);
-    const mine = !!(f && state.session && f.user_id === state.session.user.id);
-    if (f && f.storage_path && mine) { try { await sb.storage.from('study').remove([f.storage_path]); } catch (e) {} }
+    const path = f && f.storage_path;
     const { error } = await sb.from('sp_files').delete().eq('id', id);
     if (error) throw error;
+    if (path) { try { await sb.storage.from('study').remove([path]); } catch (e) {} }
     state.files = state.files.filter(x => x.id !== id); delete state.progress[id];
   }
   async function deleteSubject(id) {
