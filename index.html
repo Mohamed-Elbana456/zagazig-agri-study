@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20e -->
+<!-- build: feat-2026-12-20f -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -358,7 +358,7 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20e',
+  BUILD: '2026-12-20f',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -688,7 +688,7 @@ SP.core = (function () {
     const [subs, secs, files, prog, set, exams, anns, shares, site] = await Promise.all([
       sb.from('sp_subjects').select('id,title,subtitle,emoji,accent,position,created_at,is_shared,is_hidden').order('position', { ascending: true }).order('created_at', { ascending: true }),
       sb.from('sp_sections').select('id,subject_id,title,position,created_at,is_shared').order('position', { ascending: true }).order('created_at', { ascending: true }),
-      sb.from('sp_files').select('id,subject_id,section_id,title,kind,page_count,summary,key_points,questions,size_bytes,position,created_at,storage_path,mime,is_shared,enh_path,enh_state').order('position', { ascending: true }).order('created_at', { ascending: true }),
+      sb.from('sp_files').select('id,user_id,subject_id,section_id,title,kind,page_count,summary,key_points,questions,size_bytes,position,created_at,storage_path,mime,is_shared,enh_path,enh_state').order('position', { ascending: true }).order('created_at', { ascending: true }),
       sb.from('sp_progress').select('file_id,status,pages_read,quiz_score,quiz_total,last_opened'),
       sb.from('sp_settings').select('user_id,site_title,uni_name,hero_title,college_line,owner_name,hero_note,hero_image,avatar_image,whatsapp_number,footer_text,accent,theme').order('created_at', { ascending: true }).limit(1).maybeSingle(),
       sb.from('sp_exams').select('id,title,exam_date,subject_id').order('exam_date', { ascending: true }).limit(50),
