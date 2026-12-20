@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20j -->
+<!-- build: feat-2026-12-20k -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -3493,9 +3493,9 @@ window.SP = window.SP || {};
       const rows = await C.search(q);
       const ql = String(q || '').trim().toLowerCase();
       const seen = new Set((rows || []).map(function (r) { return r.file_id; }));
-      const byName = ql ? (C().state.files || []).filter(function (f) {
+      const byName = ql ? (C.state.files || []).filter(function (f) {
         if (seen.has(f.id)) return false;
-        const hay = ((f.title || '') + ' ' + ((C().subjectOf(f.subject_id) || {}).title || '')).toLowerCase();
+        const hay = ((f.title || '') + ' ' + ((C.subjectOf(f.subject_id) || {}).title || '')).toLowerCase();
         return hay.indexOf(ql) !== -1;
       }).map(function (f) {
         return { file_id: f.id, title: f.title, subject_id: f.subject_id, hits: 0, snippet: 'اسم الملف فيه «' + q + '»' };
