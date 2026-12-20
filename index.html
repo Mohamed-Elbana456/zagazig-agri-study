@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20g -->
+<!-- build: feat-2026-12-20h -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -358,7 +358,8 @@ window.APP_CONFIG = {
   WHATSAPP_GREETING: 'السلام عليكم، عندي سؤال عن منصة الملازم',
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
-  BUILD: '2026-12-20g',
+  VAPID_PUBLIC: 'BAmG0o0H-Mi5IUYEg1UGr1DcZszVvVtpOU8yFpvPYCk3yag7MyiIbqg-GrUQXVRdOEK9is7hg_YAIhM88_AzvAQ',
+  BUILD: '2026-12-20h',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -997,6 +998,58 @@ SP.core = (function () {
     if (error) throw error;
   }
 
+  /* ---------- إشعارات ---------- */
+  function b64ToU8(b) {
+    const pad = '='.repeat((4 - b.length % 4) % 4);
+    const raw = atob((b + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  function pushSupported() {
+    return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+  }
+  async function pushState() {
+    if (!pushSupported()) return 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && await reg.pushManager.getSubscription();
+      return sub ? 'on' : (Notification.permission === 'granted' ? 'granted' : 'off');
+    } catch (e) { return 'off'; }
+  }
+  async function pushOn() {
+    if (!pushSupported()) throw new Error('المتصفح ده مش بيدعم الإشعارات');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('المتصفح رفض الإشعارات — تقدر تسمح بها من إعدادات الموقع في المتصفح');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(CFG.VAPID_PUBLIC) });
+    const j = sub.toJSON();
+    const { error } = await sb.from('sp_push_subs').upsert({
+      user_id: state.session.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth
+    }, { onConflict: 'endpoint' });
+    if (error) throw error;
+    return true;
+  }
+  async function pushOff() {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { await sb.from('sp_push_subs').delete().eq('endpoint', sub.endpoint); await sub.unsubscribe(); }
+    } catch (e) {}
+  }
+  async function pushSend(title, body, url) {
+    try {
+      const s = state.session;
+      if (!s) return;
+      await fetch(CFG.SUPABASE_URL + '/functions/v1/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + s.access_token, apikey: CFG.SUPABASE_ANON_KEY },
+        body: JSON.stringify({ title: title, body: body, url: url })
+      });
+    } catch (e) {}
+  }
+
   /* ---------- routing ---------- */
   function route() {
     const h = (location.hash || '#/').replace(/^#/, '');
@@ -1017,7 +1070,7 @@ SP.core = (function () {
     deleteSection, renameFile, setProgress, saveQuiz, saveSettings, uploadOne, addNote, markSeen, lastSeen, isNew, newFiles,
     signedUrl, getFileFull, search, route, go, loadAttendance, markAttendance,
     reextractFile, reextractAll, applyTheme, visibleSubjects, saveSite, feature, setFeature, waNumber,
-    setTheme, toggleTheme, syncThemeButtons, resolveTheme
+    setTheme, toggleTheme, syncThemeButtons, resolveTheme, pushSupported, pushState, pushOn, pushOff, pushSend
   };
 })();
 
@@ -1085,6 +1138,14 @@ SP.views = (function () {
         '<div style="font-size:1.3rem">🔔</div><div style="flex:1"><b style="font-size:.86rem">' + (nf.length === 1 ? 'ملف جديد نزل' : nf.length + ' ملفات جديدة نزلت') + '</b>' +
         '<div class="muted" style="font-size:.74rem">' + esc(nf[0].title || '') + (nf.length > 1 ? ' و' + (nf.length - 1) + ' كمان' : '') + '</div></div>' +
         '<div style="color:var(--green-2);font-weight:700">›</div></button>';
+    }
+    let visits = 0;
+    try { visits = Number(localStorage.getItem('sp_visits') || 0) + 1; localStorage.setItem('sp_visits', String(visits)); } catch (e) {}
+    if (visits >= 2 && C().pushSupported() && !localStorage.getItem('sp_push_asked') && window.Notification && Notification.permission === 'default') {
+      body += '<div class="card" style="padding:12px;margin-bottom:10px;display:flex;gap:10px;align-items:center">' +
+        '<div style="font-size:1.3rem">🔔</div><div style="flex:1"><b style="font-size:.84rem">تعرف أول ما ينزل ملف جديد؟</b>' +
+        '<div class="muted" style="font-size:.72rem">شغّل الإشعارات، وهنبعتلك إشعار على الموبايل.</div></div>' +
+        '<button class="btn btn-primary" style="font-size:.76rem;padding:6px 12px" data-act="push-toggle">شغّل</button></div>';
     }
     body += '<div class="quick">' +
       '<button class="qbtn" data-go="#/progress"><b>📈</b>تقدمي</button>' +
@@ -1255,6 +1316,11 @@ SP.views = (function () {
     const email = st.session ? st.session.user.email : '';
     const isAdmin = !!st.isAdmin;
     const body = topbar('الإعدادات', '#/') + '<div class="pad">' +
+    '<div class="card" style="padding:14px;margin-bottom:12px" id="push-card">' +
+    '<div style="display:flex;gap:10px;align-items:center"><div style="font-size:1.3rem">🔔</div>' +
+    '<div style="flex:1"><b style="font-size:.86rem">إشعارات الملفات الجديدة</b>' +
+    '<div class="muted" style="font-size:.72rem" id="push-state">بيتحمّل…</div></div>' +
+    '<button class="btn btn-soft" style="font-size:.76rem;padding:6px 10px" data-act="push-toggle" id="push-btn">شغّل</button></div></div>' +
       (isAdmin ? '<div class="card" style="padding:16px"><h3 style="margin:0 0 10px;font-size:.95rem">هوية الموقع</h3>' +
       '<div class="field"><label>عنوان الموقع</label><input type="text" name="site_title" value="' + esc(s.site_title || '') + '"></div>' +
       '<div class="field"><label>سطر الجامعة</label><input type="text" name="college_line" value="' + esc(s.college_line || '') + '"></div>' +
@@ -1882,6 +1948,7 @@ SP.reader = (function () {
     const act = t.dataset.act;
     if (act === 'toggle-enh') { toggleEnh(); return true; }
     if (act === 'toggle-night') { toggleNight(); return true; }
+    if (act === 'push-toggle') { doPushToggle(t); return true; }
     if (act === 'offline-save') { offlineSave(); return true; }
     if (act === 'share-link') { shareLink(); return true; }
     if (act === 'ai-summary') { aiSummary(t); return true; }
@@ -3293,7 +3360,9 @@ SP.admin = (function () {
       hint.textContent = 'بيترفع…';
       try {
         await C().uploadOne(f, subjectId, secId, m => { hint.textContent = m; }, true);
-        C().closeSheet(); C().toast('اترفع لكل الطلبة'); render();
+        C().closeSheet(); C().toast('اترفع لكل الطلبة');
+        try { C().pushSend('ملف جديد: ' + (ins.title || ''), (C().subjectOf(ins.subject_id) || {}).title || '', '/#/f/' + ins.id); } catch (e) {}
+        render();
       } catch (err) { C().toast(err.message, 1); }
     });
   }
@@ -3349,6 +3418,22 @@ window.SP = window.SP || {};
     return r.name === adminRoute || /(?:^|[?&])admin=1/.test(location.search);
   }
 
+  async function doPushToggle(btn) {
+    try { localStorage.setItem('sp_push_asked', '1'); } catch (e0) {}
+    if (btn) btn.disabled = true;
+    try {
+      const st = await C().pushState();
+      if (st === 'on') { await C().pushOff(); C().toast('الإشعارات اتقفلت'); }
+      else { await C().pushOn(); C().toast('الإشعارات شغالة ✅'); }
+    } catch (e) { C().toast(e.message || 'مش قادر أشغّل الإشعارات', 1); }
+    if (btn) btn.disabled = false;
+    const s2 = await C().pushState();
+    const el = document.getElementById('push-state'), b2 = document.getElementById('push-btn');
+    if (el) el.textContent = s2 === 'on' ? 'شغالة على الجهاز ده' : s2 === 'denied' ? 'المتصفح رافض — اسمح بها من إعدادات الموقع' : s2 === 'unsupported' ? 'المتصفح ده مش بيدعم الإشعارات' : 'مقفولة';
+    if (b2) b2.textContent = s2 === 'on' ? 'اقفل' : 'شغّل';
+    if (s2 === 'on' && btn && btn.closest('.card') && btn.closest('.card').parentNode && btn.closest('.card').querySelector('b')) { try { btn.closest('.card').remove(); } catch (e3) {} }
+  }
+
   function render() {
     if (!C.state.session) { authScreen('login'); return; }
     const r = C.route();
@@ -3366,7 +3451,15 @@ window.SP = window.SP || {};
       if (q) runSearch(q);
       return;
     }
-    if (r.name === 'settings') { app().innerHTML = V.settings(); window.scrollTo(0, 0); return; }
+    if (r.name === 'settings') {
+      app().innerHTML = V.settings(); window.scrollTo(0, 0);
+      C.pushState().then(function (st) {
+        const el = document.getElementById('push-state'), b = document.getElementById('push-btn');
+        if (el) el.textContent = st === 'on' ? 'شغالة على الجهاز ده' : st === 'denied' ? 'المتصفح رافض — اسمح بها من إعدادات الموقع' : st === 'unsupported' ? 'المتصفح ده مش بيدعم الإشعارات' : 'مقفولة — شغّلها عشان تعرف أول ما ينزل ملف';
+        if (b) b.textContent = st === 'on' ? 'اقفل' : 'شغّل';
+      });
+      return;
+    }
     if (r.name === 'progress') { SP.more.progressPage(); window.scrollTo(0, 0); return; }
     if (r.name === 'news') { SP.more.newsPage(); window.scrollTo(0, 0); return; }
     if (r.name === 'schedule') { SP.more.schedulePage(); window.scrollTo(0, 0); return; }
