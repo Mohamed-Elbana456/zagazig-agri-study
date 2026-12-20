@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20k -->
+<!-- build: feat-2026-12-20l -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -2492,7 +2492,7 @@ SP.study = (function () {
     if (act === 'log') {
       const mins = Number(b.dataset.min) || 30;
       C().sb.from('sp_study_log').insert({ user_id: C().state.session.user.id, minutes: mins })
-        .then(r => { if (r.error) return C().toast(C().arErr(r.error), 1); C().toast('اتسجل ' + mins + ' دقيقة'); st.loaded = false; return load().then(render); })
+        .then(r => { if (r.error) return C().toast(C().arErr(r.error), 1); C().toast('اتسجل ' + mins + ' دقيقة'); st.loaded = false; st.log.unshift({ minutes: mins, created_at: new Date().toISOString() }); render(); return null; })
         .catch(err => C().toast(String(err), 1));
       return true;
     }
