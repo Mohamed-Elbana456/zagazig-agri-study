@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: feat-2026-12-20h -->
+<!-- build: feat-2026-12-20i -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#123524">
@@ -359,7 +359,7 @@ window.APP_CONFIG = {
   ADMIN_EMAIL: 'mohamedelbana100500@gmail.com',
   ADMIN_ROUTE: 'mrf7x2',
   VAPID_PUBLIC: 'BAmG0o0H-Mi5IUYEg1UGr1DcZszVvVtpOU8yFpvPYCk3yag7MyiIbqg-GrUQXVRdOEK9is7hg_YAIhM88_AzvAQ',
-  BUILD: '2026-12-20h',
+  BUILD: '2026-12-20i',
   defaults: {
     sharing_enabled: true, allow_uploads: true, allow_subjects: true,
     allow_exams: true, allow_timetable: true, allow_study_log: true,
@@ -1353,9 +1353,28 @@ SP.ai = (function () {
     passage: 'مفيش نص كفاية للشرح',
     server: 'حصلت مشكلة، جرّب تاني'
   };
+  function consentKey() {
+    try { return 'sp_ai_ok_' + (C().state.session && C().state.session.user ? C().state.session.user.id : 'x'); } catch (e) { return 'sp_ai_ok_x'; }
+  }
+  function aiConsent() {
+    try { if (localStorage.getItem(consentKey()) === '1') return Promise.resolve(true); } catch (e) {}
+    return new Promise(function (res) {
+      const sh = C().sheet('<h2>قبل ما نستخدم الذكاء الاصطناعي</h2>' +
+        '<p class="sub" style="line-height:1.9">عشان نجاوبك، بنبعت <b>نص الملف</b> لخدمة ذكاء اصطناعي خارجية (Groq) وهي اللي بتكتب الإجابة. ' +
+        'مش بنبعت اسمك ولا حسابك ولا إيميلك ولا أي بيانات عنك — نص الملف وسؤالك بس.</p>' +
+        '<div class="row" style="margin-top:12px"><button class="btn btn-primary" id="ai-ok">موافق، كمّل</button>' +
+        '<button class="btn btn-soft" id="ai-no">مش دلوقتي</button></div>');
+      let done = false;
+      const fin = function (v) { if (done) return; done = true; C().closeSheet(); res(v); };
+      sh.querySelector('#ai-ok').addEventListener('click', function () { try { localStorage.setItem(consentKey(), '1'); } catch (e) {} fin(true); });
+      sh.querySelector('#ai-no').addEventListener('click', function () { fin(false); });
+      document.getElementById('sheet').onclick = function (e) { if (e.target.id === 'sheet') fin(false); };
+    });
+  }
   async function call(action, opts) {
     const s = C().state.session;
     if (!s || !s.access_token) throw new Error(MSG.auth);
+    if (!(await aiConsent())) { const ce = new Error('مفيش موافقة على إرسال نص الملف'); ce.code = 'consent'; throw ce; }
     const url = window.APP_CONFIG.SUPABASE_URL + '/functions/v1/ai';
     let r;
     try {
@@ -1765,6 +1784,7 @@ SP.reader = (function () {
       const box = document.getElementById('ai-ex');
       if (box) box.innerHTML = '<div style="white-space:pre-wrap;line-height:1.9">' + esc(d.text || '') + '</div>';
     } catch (e) {
+      if (e && e.code === 'consent') { C().closeSheet(); showExplainLocal(text); return; }
       const box = document.getElementById('ai-ex');
       if (box) box.innerHTML = '<div style="color:#b23b3b">' + esc(e.message) + '</div>';
       showExplainLocal(text);
